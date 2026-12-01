@@ -33,7 +33,7 @@ App de entrenamiento de fuerza para entrenador y clientes. PWA (se instala en el
 
 ### 1. Supabase
 1. Crea un proyecto en [supabase.com](https://supabase.com).
-2. En **SQL Editor**, ejecuta `supabase/migrations/20261201000001_esquema.sql` y después `supabase/seed.sql` (o con la CLI: `npx supabase link` y `npx supabase db push --include-seed`).
+2. Aplica las migraciones de `supabase/migrations/` (SQL Editor o `npx supabase db push`) y carga los datos con `supabase/seed.sql`, o bien con `select public.load_fuerza_seed('<contenido de supabase/seed-compacto.json>'::jsonb);`.
 3. En **Authentication → URL Configuration**, pon como *Site URL* la dirección de Vercel (paso 2).
 4. Copia de **Project Settings → API** la *Project URL* y la clave *anon / publishable*.
 
@@ -54,6 +54,6 @@ npm run dev
 
 La base de datos de programas está en `data/fuerza-programas.json` (generada desde la hoja de Excel). Tras cambiarla:
 ```bash
-npm run seed   # regenera supabase/seed.sql
+npm run seed   # regenera supabase/seed.sql y supabase/seed-compacto.json
 ```
-y vuelve a ejecutar `supabase/seed.sql`. Es idempotente: actualiza sin borrar el historial de los clientes y no pisa los vídeos ya pegados desde la app.
+y vuelve a cargarlo (seed.sql en local; `load_fuerza_seed` con el JSON compacto en la nube). Es idempotente: actualiza sin borrar el historial de los clientes y no pisa los vídeos ya pegados desde la app.

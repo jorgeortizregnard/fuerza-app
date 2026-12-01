@@ -57,4 +57,16 @@ on conflict (id) do update set position=excluded.position,order_label=excluded.o
 
 out.push('commit;');
 writeFileSync(new URL('../supabase/seed.sql', import.meta.url), out.join('\n') + '\n');
+// Versión compacta para cargar con: select public.load_fuerza_seed('<json>'::jsonb);
+const pres = (it) => {
+  const ps = it.prescripcion.map((r) => [r.series, r.reps, r.rpe, r.pct1rm]);
+  return ps.every((x) => JSON.stringify(x) === JSON.stringify(ps[0])) ? [ps[0]] : ps;
+};
+const compact = {
+  e: data.ejercicios.map((e) => [e.id, e.nombre, e.patron, e.categoria, e.lateralidad, e.material, e.nivel, e.cadena, e.paso, e.intensidad, e.core, e.notas, e.origen, e.regresion, e.progresion]),
+  c: data.cadenas.map((c) => [c.nombre, c.criterio, c.pasos]),
+  p: data.programas.map((p) => [p.id, p.programa, p.nombre, p.sexo, p.nivel, p.dias_semana, p.semanas, p.descripcion, p.progresion_siguiente, p.reglas,
+    p.dias.map((d) => [d.nombre, d.enfoque, d.bloques.map((b) => [b.nombre, b.tipo, b.descanso, b.vueltas, b.items.map((it) => [it.orden, it.ejercicio_id, it.alternativa, it.notas, pres(it)])])])])
+};
+writeFileSync(new URL('../supabase/seed-compacto.json', import.meta.url), JSON.stringify(compact));
 console.log(`seed.sql: ${data.ejercicios.length} ejercicios, ${data.cadenas.length} cadenas, ${data.programas.length} programas`);
