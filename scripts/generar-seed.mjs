@@ -1,0 +1,60 @@
+// Genera supabase/seed.sql a partir de data/fuerza-programas.json
+// Uso: node scripts/generar-seed.mjs
+// Es idempotente: los IDs de días, bloques y ejercicios del programa son deterministas,
+// así que se puede volver a ejecutar tras editar los programas sin romper el historial.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+
+const data = JSON.parse(readFileSync(new URL('../data/fuerza-programas.json', import.meta.url), 'utf8'));
+
+const q = (v) => (v === null || v === undefined || v === '' ? 'null' : `'${String(v).replace(/'/g, "''")}'`);
+const n = (v) => (v === null || v === undefined || v === '' ? 'null' : Number(v));
+const arr = (a) => `array[${(a || []).map(q).join(',')}]::text[]`;
+const uid = (...parts) => {
+  const h = createHash('sha1').update(parts.join('|')).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
+
+const out = ['-- Generado por scripts/generar-seed.mjs. No editar a mano.', 'begin;', 'set constraints all deferred;'];
+
+// Ejercicios (no se pisa el video_url si ya se ha rellenado desde la app)
+for (const e of data.ejercicios) {
+  out.push(`insert into public.exercises (id,name,pattern,category,laterality,equipment,level,chain,chain_step,intensity_type,core,notes,origin,video_url,regression_id,progression_id)
+values (${q(e.id)},${q(e.nombre)},${q(e.patron)},${q(e.categoria)},${q(e.lateralidad)},${q(e.material)},${n(e.nivel)},${q(e.cadena)},${n(e.paso)},${q(e.intensidad)},${q(e.core)},${q(e.notas)},${q(e.origen)},${q(e.video_url)},${q(e.regresion)},${q(e.progresion)})
+on conflict (id) do update set name=excluded.name,pattern=excluded.pattern,category=excluded.category,laterality=excluded.laterality,equipment=excluded.equipment,level=excluded.level,chain=excluded.chain,chain_step=excluded.chain_step,intensity_type=excluded.intensity_type,core=excluded.core,notes=excluded.notes,origin=excluded.origin,video_url=coalesce(nullif(excluded.video_url,''),public.exercises.video_url),regression_id=excluded.regression_id,progression_id=excluded.progression_id,updated_at=now();`);
+}
+
+for (const c of data.cadenas) {
+  out.push(`insert into public.progression_chains (name,criteria,steps) values (${q(c.nombre)},${q(c.criterio)},${arr(c.pasos)})
+on conflict (name) do update set criteria=excluded.criteria, steps=excluded.steps;`);
+}
+
+for (const p of data.programas) {
+  out.push(`insert into public.programs (id,family,name,sex,level,days_per_week,weeks,description,next_progression,rules)
+values (${q(p.id)},${q(p.programa)},${q(p.nombre)},${q(p.sexo)},${q(p.nivel)},${n(p.dias_semana)},${n(p.semanas)},${q(p.descripcion)},${q(p.progresion_siguiente)},${arr(p.reglas)})
+on conflict (id) do update set family=excluded.family,name=excluded.name,sex=excluded.sex,level=excluded.level,days_per_week=excluded.days_per_week,weeks=excluded.weeks,description=excluded.description,next_progression=excluded.next_progression,rules=excluded.rules;`);
+  const dayIds = [], blockIds = [], itemIds = [];
+  p.dias.forEach((d, di) => {
+    const dayId = uid(p.id, 'dia', di + 1);
+    dayIds.push(dayId);
+    out.push(`insert into public.program_days (id,program_id,position,name,focus) values ('${dayId}',${q(p.id)},${di + 1},${q(d.nombre)},${q(d.enfoque)})
+on conflict (id) do update set position=excluded.position,name=excluded.name,focus=excluded.focus;`);
+    d.bloques.forEach((b, bi) => {
+      const blockId = uid(p.id, 'dia', di + 1, 'bloque', bi + 1);
+      blockIds.push(blockId);
+      out.push(`insert into public.program_blocks (id,day_id,position,name,kind,rest,rounds) values ('${blockId}','${dayId}',${bi + 1},${q(b.nombre)},${q(b.tipo)},${q(b.descanso)},${n(b.vueltas)})
+on conflict (id) do update set position=excluded.position,name=excluded.name,kind=excluded.kind,rest=excluded.rest,rounds=excluded.rounds;`);
+      b.items.forEach((it, ii) => {
+        const itemId = uid(p.id, 'dia', di + 1, 'bloque', bi + 1, 'item', ii + 1);
+        itemIds.push(itemId);
+        const presc = it.prescripcion.map((r) => ({ week: r.semana, sets: r.series, reps: r.reps, rpe: r.rpe, pct1rm: r.pct1rm, text: r.texto }));
+        out.push(`insert into public.program_items (id,block_id,position,order_label,exercise_id,alternative_id,notes,prescription) values ('${itemId}','${blockId}',${ii + 1},${q(it.orden)},${q(it.ejercicio_id)},${q(it.alternativa)},${q(it.notas)},${q(JSON.stringify(presc))}::jsonb)
+on conflict (id) do update set position=excluded.position,order_label=excluded.order_label,exercise_id=excluded.exercise_id,alternative_id=excluded.alternative_id,notes=excluded.notes,prescription=excluded.prescription;`);
+      });
+    });
+  });
+}
+
+out.push('commit;');
+writeFileSync(new URL('../supabase/seed.sql', import.meta.url), out.join('\n') + '\n');
+console.log(`seed.sql: ${data.ejercicios.length} ejercicios, ${data.cadenas.length} cadenas, ${data.programas.length} programas`);

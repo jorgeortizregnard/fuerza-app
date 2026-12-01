@@ -1,0 +1,132 @@
+import type { Assignment, Prescription, ProgramItem, ProgramBlock, SessionLog, FullProgram } from './types';
+
+export const DAY_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+export const WEEKDAYS = [
+  { id: 'lun', short: 'L' }, { id: 'mar', short: 'M' }, { id: 'mie', short: 'X' }, { id: 'jue', short: 'J' },
+  { id: 'vie', short: 'V' }, { id: 'sab', short: 'S' }, { id: 'dom', short: 'D' }
+];
+export const GOALS = [
+  { id: 'bajar_peso', label: 'Bajar peso' },
+  { id: 'ganar_musculo', label: 'Ganar masa muscular' },
+  { id: 'salud', label: 'Salud' },
+  { id: 'otros', label: 'Otros' }
+];
+export const PARQ = [
+  '¿Te ha dicho alguna vez un médico que tienes un problema de corazón y que solo debes hacer la actividad física que él te recomiende?',
+  '¿Sientes dolor en el pecho cuando haces actividad física?',
+  'En el último mes, ¿has tenido dolor en el pecho estando en reposo?',
+  '¿Pierdes el equilibrio por mareos o has perdido alguna vez el conocimiento?',
+  '¿Tienes algún problema en huesos o articulaciones que podría empeorar con el ejercicio?',
+  '¿Tomas actualmente medicación para la tensión arterial o para el corazón?',
+  '¿Conoces alguna otra razón por la que no deberías hacer actividad física?'
+];
+export const FEELINGS = ['Muy mal', 'Mal', 'Normal', 'Bien', 'Genial'];
+
+/** Nombre corto del día: "DÍA A — FULL BODY (Dominante de rodilla)" → "Dominante de rodilla" */
+export function dayTitle(name: string): string {
+  const m = name.match(/\(([^)]+)\)/);
+  return m ? m[1] : name.replace(/^DÍA\s+[A-Z]\s+—\s+/i, '');
+}
+
+export function daysBetween(a: Date, b: Date): number {
+  const d1 = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+  const d2 = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+  return Math.floor((d2 - d1) / 86400000);
+}
+
+export function parseDate(s: string): Date {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function todayISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Semana del programa según la fecha de inicio (1..weeks). 0 si aún no ha empezado. */
+export function currentWeek(a: Assignment, weeks: number, now = new Date()): number {
+  const d = daysBetween(parseDate(a.start_date), now);
+  if (d < 0) return 0;
+  return Math.min(weeks, Math.floor(d / 7) + 1);
+}
+
+export function presFor(item: ProgramItem, week: number): Prescription | undefined {
+  return item.prescription.find((p) => p.week === week) ?? item.prescription[item.prescription.length - 1];
+}
+
+/** Número de filas de registro para un ejercicio */
+export function setCount(block: ProgramBlock, p?: Prescription): number {
+  if (p?.sets) return p.sets;
+  if (block.rounds) return block.rounds;
+  return 1;
+}
+
+export function isLoggable(block: ProgramBlock): boolean {
+  return block.kind === 'fuerza' || block.kind === 'accesorios';
+}
+
+export function round25(kg: number): number {
+  return Math.round(kg / 2.5) * 2.5;
+}
+
+/** Color de "disco" según la intensidad (RPE o %1RM) */
+export function plateColor(p?: Prescription): string | null {
+  if (!p) return null;
+  const r = p.rpe ?? (p.pct1rm ? (p.pct1rm >= 85 ? 9 : p.pct1rm >= 78 ? 8 : p.pct1rm >= 70 ? 7 : 6) : null);
+  if (r == null) return null;
+  if (r >= 9) return 'var(--plate-red)';
+  if (r >= 8) return 'var(--plate-blue)';
+  if (r >= 7) return 'var(--plate-yellow)';
+  return 'var(--plate-green)';
+}
+
+export function youtubeId(url?: string | null): string | null {
+  if (!url) return null;
+  const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([\w-]{11})/);
+  return m ? m[1] : null;
+}
+
+export type CellState = 'done' | 'partial' | 'next' | 'todo';
+
+/** Siguiente sesión pendiente: primera (semana, día) sin completar desde la semana actual hacia atrás no; la primera pendiente en orden. */
+export function nextSession(program: FullProgram, logs: SessionLog[], week: number): { week: number; dayId: string } | null {
+  const done = new Set(logs.filter((l) => l.completed_at).map((l) => `${l.week}:${l.day_id}`));
+  const startWeek = Math.max(1, week);
+  for (let w = startWeek; w <= program.weeks; w++) {
+    for (const d of program.days) if (!done.has(`${w}:${d.id}`)) return { week: w, dayId: d.id };
+  }
+  return null;
+}
+
+export function cellState(logs: SessionLog[], week: number, dayId: string, next: { week: number; dayId: string } | null): CellState {
+  const l = logs.find((x) => x.week === week && x.day_id === dayId);
+  if (l?.completed_at) return 'done';
+  if (next && next.week === week && next.dayId === dayId) return 'next';
+  if (l) return 'partial';
+  return 'todo';
+}
+
+export function fmtDate(iso: string | null | undefined, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }): string {
+  if (!iso) return '—';
+  const d = iso.length === 10 ? parseDate(iso) : new Date(iso);
+  return d.toLocaleDateString('es-ES', opts);
+}
+
+export function age(birth: string | null): number | null {
+  if (!birth) return null;
+  const b = parseDate(birth);
+  const n = new Date();
+  let a = n.getFullYear() - b.getFullYear();
+  if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--;
+  return a;
+}
+
+/** Adherencia: sesiones completadas / sesiones que tocaban hasta hoy */
+export function adherence(a: Assignment, program: { days_per_week: number; weeks: number }, completed: number): number | null {
+  const d = daysBetween(parseDate(a.start_date), new Date());
+  if (d < 0) return null;
+  const weeksElapsed = Math.min(program.weeks, d / 7);
+  const due = Math.max(1, Math.floor(weeksElapsed * program.days_per_week));
+  return Math.min(100, Math.round((completed / due) * 100));
+}

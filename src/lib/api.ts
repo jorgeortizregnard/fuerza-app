@@ -1,0 +1,187 @@
+import { supabase } from './supabase';
+import type {
+  Assignment, Exercise, FullProgram, Intake, OneRepMax, Profile, Program, ProgramBlock, ProgramDay, ProgramItem, SessionLog, SetLog
+} from './types';
+
+function check<T>(res: { data: T | null; error: { message: string } | null }): T {
+  if (res.error) throw new Error(res.error.message);
+  return res.data as T;
+}
+
+// ───────── Perfil ─────────
+export async function getMyProfile(): Promise<Profile | null> {
+  const { data: u } = await supabase.auth.getUser();
+  if (!u.user) return null;
+  return check(await supabase.from('profiles').select('*').eq('id', u.user.id).maybeSingle());
+}
+
+export async function getIntake(clientId: string): Promise<Intake | null> {
+  return check(await supabase.from('client_intake').select('*').eq('client_id', clientId).maybeSingle());
+}
+
+export async function saveIntake(intake: Intake, fullName: string) {
+  check(await supabase.from('client_intake').upsert({ ...intake, updated_at: new Date().toISOString() }));
+  check(await supabase.from('profiles').update({ full_name: fullName, onboarded: true }).eq('id', intake.client_id));
+}
+
+// ───────── Biblioteca (con caché en memoria) ─────────
+let exCache: Map<string, Exercise> | null = null;
+export async function getExercises(force = false): Promise<Map<string, Exercise>> {
+  if (exCache && !force) return exCache;
+  const rows = check(await supabase.from('exercises').select('*').order('name'));
+  exCache = new Map((rows as Exercise[]).map((e) => [e.id, e]));
+  return exCache;
+}
+
+export async function updateExerciseVideo(id: string, url: string) {
+  check(await supabase.from('exercises').update({ video_url: url || null, updated_at: new Date().toISOString() }).eq('id', id));
+  if (exCache?.has(id)) exCache.get(id)!.video_url = url || null;
+}
+
+export async function listPrograms(): Promise<Program[]> {
+  return check(await supabase.from('programs').select('*').eq('archived', false).order('id')) as Program[];
+}
+
+const progCache = new Map<string, FullProgram>();
+export async function getProgram(id: string): Promise<FullProgram> {
+  if (progCache.has(id)) return progCache.get(id)!;
+  const p = check(await supabase.from('programs').select('*').eq('id', id).single()) as Program;
+  const days = check(await supabase.from('program_days').select('*').eq('program_id', id).order('position')) as ProgramDay[];
+  const dayIds = days.map((d) => d.id);
+  const blocks = (dayIds.length
+    ? check(await supabase.from('program_blocks').select('*').in('day_id', dayIds).order('position'))
+    : []) as ProgramBlock[];
+  const blockIds = blocks.map((b) => b.id);
+  const items = (blockIds.length
+    ? check(await supabase.from('program_items').select('*').in('block_id', blockIds).order('position'))
+    : []) as ProgramItem[];
+  const full: FullProgram = {
+    ...p,
+    days: days.map((d) => ({
+      ...d,
+      blocks: blocks.filter((b) => b.day_id === d.id).map((b) => ({ ...b, items: items.filter((i) => i.block_id === b.id) }))
+    }))
+  };
+  progCache.set(id, full);
+  return full;
+}
+
+// ───────── Asignaciones ─────────
+export async function getActiveAssignment(clientId: string): Promise<Assignment | null> {
+  return check(
+    await supabase.from('assignments').select('*').eq('client_id', clientId).eq('status', 'active').maybeSingle()
+  ) as Assignment | null;
+}
+
+export async function listAssignments(clientId: string): Promise<Assignment[]> {
+  return check(await supabase.from('assignments').select('*').eq('client_id', clientId).order('created_at', { ascending: false })) as Assignment[];
+}
+
+export async function assignProgram(clientId: string, programId: string, startDate: string, mode: 'rpe' | 'pct1rm', notes: string) {
+  // Cierra la asignación activa anterior y crea la nueva
+  check(await supabase.from('assignments').update({ status: 'finished' }).eq('client_id', clientId).eq('status', 'active'));
+  return check(
+    await supabase.from('assignments')
+      .insert({ client_id: clientId, program_id: programId, start_date: startDate, intensity_mode: mode, coach_notes: notes || null })
+      .select().single()
+  ) as Assignment;
+}
+
+export async function updateAssignment(id: string, patch: Partial<Assignment>) {
+  check(await supabase.from('assignments').update(patch).eq('id', id));
+}
+
+// ───────── 1RM ─────────
+export async function getOneRepMaxes(clientId: string): Promise<Map<string, OneRepMax>> {
+  const rows = check(await supabase.from('one_rep_maxes').select('*').eq('client_id', clientId).order('tested_on', { ascending: false })) as OneRepMax[];
+  const m = new Map<string, OneRepMax>();
+  for (const r of rows) if (!m.has(r.exercise_id)) m.set(r.exercise_id, r);
+  return m;
+}
+
+export async function addOneRepMax(clientId: string, exerciseId: string, kg: number) {
+  check(await supabase.from('one_rep_maxes').insert({ client_id: clientId, exercise_id: exerciseId, kg }));
+}
+
+// ───────── Sesiones ─────────
+export async function listSessionLogs(assignmentId: string): Promise<SessionLog[]> {
+  return check(await supabase.from('session_logs').select('*').eq('assignment_id', assignmentId)) as SessionLog[];
+}
+
+export async function listClientSessions(clientId: string, limit = 50): Promise<SessionLog[]> {
+  return check(
+    await supabase.from('session_logs').select('*').eq('client_id', clientId).order('started_at', { ascending: false }).limit(limit)
+  ) as SessionLog[];
+}
+
+export async function getOrCreateSession(a: Assignment, week: number, dayId: string): Promise<SessionLog> {
+  const existing = check(
+    await supabase.from('session_logs').select('*').eq('assignment_id', a.id).eq('week', week).eq('day_id', dayId).maybeSingle()
+  ) as SessionLog | null;
+  if (existing) return existing;
+  return check(
+    await supabase.from('session_logs').insert({ assignment_id: a.id, client_id: a.client_id, week, day_id: dayId }).select().single()
+  ) as SessionLog;
+}
+
+export async function findSession(a: Assignment, week: number, dayId: string): Promise<SessionLog | null> {
+  return check(
+    await supabase.from('session_logs').select('*').eq('assignment_id', a.id).eq('week', week).eq('day_id', dayId).maybeSingle()
+  ) as SessionLog | null;
+}
+
+export async function listSetLogs(sessionIds: string[]): Promise<SetLog[]> {
+  if (!sessionIds.length) return [];
+  return check(await supabase.from('set_logs').select('*').in('session_log_id', sessionIds).order('set_number')) as SetLog[];
+}
+
+export async function saveSet(s: Omit<SetLog, 'id'>) {
+  return check(
+    await supabase.from('set_logs').upsert(s, { onConflict: 'session_log_id,item_id,set_number' }).select().single()
+  ) as SetLog;
+}
+
+export async function deleteSet(sessionId: string, itemId: string, setNumber: number) {
+  check(await supabase.from('set_logs').delete().eq('session_log_id', sessionId).eq('item_id', itemId).eq('set_number', setNumber));
+}
+
+export async function finishSession(id: string, rpe: number | null, feeling: number | null, feedback: string) {
+  check(
+    await supabase.from('session_logs')
+      .update({ completed_at: new Date().toISOString(), session_rpe: rpe, feeling, feedback: feedback || null })
+      .eq('id', id)
+  );
+}
+
+export async function replyToSession(id: string, reply: string) {
+  check(await supabase.from('session_logs').update({ coach_reply: reply || null, coach_seen_at: new Date().toISOString() }).eq('id', id));
+}
+
+export async function markSessionSeen(id: string) {
+  check(await supabase.from('session_logs').update({ coach_seen_at: new Date().toISOString() }).eq('id', id));
+}
+
+// ───────── Entrenador ─────────
+export async function listClients(coachId: string): Promise<Profile[]> {
+  return check(await supabase.from('profiles').select('*').eq('coach_id', coachId).order('full_name')) as Profile[];
+}
+
+export async function getProfile(id: string): Promise<Profile> {
+  return check(await supabase.from('profiles').select('*').eq('id', id).single()) as Profile;
+}
+
+export async function setClientActive(id: string, active: boolean) {
+  check(await supabase.from('profiles').update({ active }).eq('id', id));
+}
+
+export async function coachOverview(coachId: string) {
+  const clients = await listClients(coachId);
+  const ids = clients.map((c) => c.id);
+  if (!ids.length) return { clients, intakes: [] as Intake[], assignments: [] as Assignment[], sessions: [] as SessionLog[] };
+  const [intakes, assignments, sessions] = await Promise.all([
+    supabase.from('client_intake').select('*').in('client_id', ids).then(check),
+    supabase.from('assignments').select('*').in('client_id', ids).eq('status', 'active').then(check),
+    supabase.from('session_logs').select('*').in('client_id', ids).order('started_at', { ascending: false }).then(check)
+  ]);
+  return { clients, intakes: intakes as Intake[], assignments: assignments as Assignment[], sessions: sessions as SessionLog[] };
+}
