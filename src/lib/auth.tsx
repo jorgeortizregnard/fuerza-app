@@ -3,6 +3,9 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { getMyProfile } from './api';
 import type { Profile } from './types';
+import { isOffline, readLocal, writeLocal } from './outbox';
+
+const PROFILE_KEY = 'fuerza:profile';
 
 interface AuthState {
   session: Session | null;
@@ -21,9 +24,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      setProfile(await getMyProfile());
+      if (isOffline()) throw new Error('offline');
+      const p = await getMyProfile();
+      writeLocal(PROFILE_KEY, p ?? undefined);
+      setProfile(p);
     } catch {
-      setProfile(null);
+      // Sin conexión: usamos el perfil guardado de este mismo usuario
+      const { data } = await supabase.auth.getSession();
+      const cached = readLocal<Profile | null>(PROFILE_KEY, null);
+      setProfile(cached && cached.id === data.session?.user.id ? cached : null);
     }
   }, []);
 
@@ -43,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     await supabase.auth.signOut();
+    writeLocal(PROFILE_KEY, undefined);
     setProfile(null);
   };
 

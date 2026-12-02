@@ -146,3 +146,26 @@ export function fitWeeks(pres: Prescription[], weeks: number): Prescription[] {
     return { ...out, text: presText(out) };
   });
 }
+
+/** Descanso del programa en segundos: 2' → 120, 1'30" → 90, 90" → 90, 90s → 90 */
+export function parseRest(rest: string | null | undefined): number {
+  const t = (rest ?? '').trim().toLowerCase().replace(/’|´/g, "'").replace(/''|”|″/g, '"');
+  if (!t) return 0;
+  const clock = t.match(/^(\d+):(\d{1,2})$/);
+  if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
+  const m = t.match(/^(?:(\d+(?:[.,]\d+)?)\s*(?:'|min|m)\s*)?(?:(\d+)\s*(?:"|s|seg)?)?$/);
+  if (!m || (!m[1] && !m[2])) return 0;
+  const min = m[1] ? Number(m[1].replace(',', '.')) : 0;
+  let sec = m[2] ? Number(m[2]) : 0;
+  // Un número suelto: hasta 10 son minutos, más son segundos
+  if (!m[1] && m[2] && !/["s]/.test(t) && sec <= 10) sec *= 60;
+  return Math.round(min * 60 + sec);
+}
+
+export function fmtRest(rest: string | null | undefined): string {
+  const s = parseRest(rest);
+  if (!s) return rest ?? '';
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m && r ? `${m}:${String(r).padStart(2, '0')} min` : m ? `${m} min` : `${r} s`;
+}

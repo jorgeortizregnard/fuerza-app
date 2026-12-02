@@ -10,9 +10,11 @@ function check<T>(res: { data: T | null; error: { message: string } | null }): T
 
 // ───────── Perfil ─────────
 export async function getMyProfile(): Promise<Profile | null> {
-  const { data: u } = await supabase.auth.getUser();
-  if (!u.user) return null;
-  return check(await supabase.from('profiles').select('*').eq('id', u.user.id).maybeSingle());
+  // getSession lee la sesión guardada en el móvil (getUser necesitaría conexión)
+  const { data } = await supabase.auth.getSession();
+  const user = data.session?.user;
+  if (!user) return null;
+  return check(await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle());
 }
 
 export async function getIntake(clientId: string): Promise<Intake | null> {

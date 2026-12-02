@@ -318,3 +318,18 @@ details.sess summary::-webkit-details-marker{display:none}
 a.btn{text-decoration:none}
 .prog-row .letter{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:800;background:var(--accent-soft);color:var(--accent);flex:none;font-size:16px}
 .prog-row .title{font-weight:700}
+
+/* ── Descanso, sugerencias y estado sin conexión ── */
+.rest-tag{align-self:flex-start;margin-top:4px;display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:12px;font-weight:600;padding:4px 10px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:var(--accent);cursor:pointer;white-space:nowrap}
+.rest-tag:active{transform:scale(.97)}
+.rest-timer{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:10px 12px;margin-bottom:10px;box-shadow:0 8px 24px rgba(17,21,28,.12);display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+.rest-timer .rest-main{display:flex;flex-direction:column;gap:2px}
+.rest-timer .rest-main b{font-family:var(--display);font-size:30px;line-height:1;font-weight:900;font-stretch:112%;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.rest-timer.over{border-color:var(--ok);background:var(--ok-soft)}
+.rest-timer.over .rest-main b{background:none;color:var(--ok);font-size:20px}
+.rest-timer .rest-actions{display:flex;gap:6px}
+.rest-timer .rest-actions .btn{padding:8px 10px;min-height:0;font-size:14px}
+.rest-timer .bar{grid-column:1/-1;margin:0}
+.rest-timer .bar i{background:var(--grad);transition:width .25s linear}
+.sets input.auto{color:var(--muted);font-style:italic}
+.syncbar{position:sticky;top:0;z-index:20;background:var(--warn-soft);color:var(--fg);font-size:13px;font-weight:600;text-align:center;padding:6px 16px;border-bottom:1px solid var(--line)}
