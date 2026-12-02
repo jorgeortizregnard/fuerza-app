@@ -36,6 +36,7 @@ export default function ClientDetail() {
       <div className="row">
         <Link to="/panel" className="back" aria-label="Volver">{Icon.back}</Link>
         <h1 className="h2" style={{ flex: 1 }}>{d.profile.full_name || d.profile.email}</h1>
+        <Link to={`/panel/mensajes/${d.profile.id}`} className="btn btn-primary" style={{ padding: '8px 14px' }}>Mensajes</Link>
         <button className="btn btn-ghost" style={{ padding: '8px 14px' }} onClick={async () => { await setClientActive(d.profile.id, !d.profile.active); reload(); }}>
           {d.profile.active ? 'Dar de baja' : 'Reactivar'}
         </button>
