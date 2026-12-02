@@ -4,6 +4,7 @@ import { Logo } from '../../components/ui';
 import Clients from './Clients';
 import ClientDetail from './ClientDetail';
 import Library from './Library';
+import ProgramEditor from './ProgramEditor';
 
 export default function CoachApp() {
   const { profile, signOut } = useAuth();
@@ -22,6 +23,7 @@ export default function CoachApp() {
         <Route index element={<Clients />} />
         <Route path="cliente/:id" element={<ClientDetail />} />
         <Route path="biblioteca" element={<Library />} />
+        <Route path="programas/:id" element={<ProgramEditor />} />
       </Routes>
     </div>
   );

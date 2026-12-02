@@ -130,3 +130,19 @@ export function adherence(a: Assignment, program: { days_per_week: number; weeks
   const due = Math.max(1, Math.floor(weeksElapsed * program.days_per_week));
   return Math.min(100, Math.round((completed / due) * 100));
 }
+
+/** Texto corto de una prescripción: "4x6 @7 · 75%" o "10+10" */
+export function presText(p: Pick<Prescription, 'sets' | 'reps' | 'rpe' | 'pct1rm'>): string {
+  const base = p.sets ? `${p.sets}x${p.reps ?? ''}` : p.reps ?? '';
+  return base + (p.rpe != null ? ` @${p.rpe}` : '') + (p.pct1rm != null ? ` · ${p.pct1rm}%` : '');
+}
+
+/** Ajusta las prescripciones a N semanas (repite la última si faltan) y recalcula el texto */
+export function fitWeeks(pres: Prescription[], weeks: number): Prescription[] {
+  const last = pres[pres.length - 1] ?? { week: 1, sets: 3, reps: '10', rpe: null, pct1rm: null, text: '' };
+  return Array.from({ length: weeks }, (_, i) => {
+    const p = pres.find((x) => x.week === i + 1) ?? pres[i] ?? last;
+    const out = { ...p, week: i + 1 };
+    return { ...out, text: presText(out) };
+  });
+}

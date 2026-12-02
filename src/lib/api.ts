@@ -38,8 +38,41 @@ export async function updateExerciseVideo(id: string, url: string) {
   if (exCache?.has(id)) exCache.get(id)!.video_url = url || null;
 }
 
-export async function listPrograms(): Promise<Program[]> {
-  return check(await supabase.from('programs').select('*').eq('archived', false).order('id')) as Program[];
+/** Plantillas (sin cliente). archived=true devuelve solo las archivadas. */
+export async function listPrograms(archived = false): Promise<Program[]> {
+  return check(
+    await supabase.from('programs').select('*').is('client_id', null).eq('archived', archived).order('family').order('name')
+  ) as Program[];
+}
+
+export async function setProgramArchived(id: string, archived: boolean) {
+  check(await supabase.from('programs').update({ archived }).eq('id', id));
+}
+
+/** Copia completa de un programa. Con clientId, la copia es solo de ese cliente. */
+export async function copyProgram(src: string, name?: string, clientId?: string): Promise<string> {
+  const id = check(await supabase.rpc('copy_program', { src, new_name: name ?? null, for_client: clientId ?? null })) as string;
+  return id;
+}
+
+/** Guarda un programa completo editado (crea, actualiza y borra días/bloques/ejercicios). */
+export async function saveProgram(p: FullProgram): Promise<string> {
+  const id = check(await supabase.rpc('save_program', { p })) as string;
+  progCache.delete(id);
+  return id;
+}
+
+export async function saveExercise(e: Partial<Exercise> & { name: string }): Promise<Exercise> {
+  const row = { ...e, updated_at: new Date().toISOString() };
+  if (!row.id) row.id = exerciseSlug(e.name);
+  const saved = check(await supabase.from('exercises').upsert(row).select().single()) as Exercise;
+  exCache?.set(saved.id, saved);
+  return saved;
+}
+
+function exerciseSlug(name: string) {
+  const base = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+  return `${base || 'ejercicio'}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
 const progCache = new Map<string, FullProgram>();
@@ -77,7 +110,9 @@ export async function listAssignments(clientId: string): Promise<Assignment[]> {
   return check(await supabase.from('assignments').select('*').eq('client_id', clientId).order('created_at', { ascending: false })) as Assignment[];
 }
 
-export async function assignProgram(clientId: string, programId: string, startDate: string, mode: 'rpe' | 'pct1rm', notes: string) {
+export async function assignProgram(clientId: string, templateId: string, startDate: string, mode: 'rpe' | 'pct1rm', notes: string) {
+  // El cliente recibe su propia copia de la plantilla
+  const programId = await copyProgram(templateId, undefined, clientId);
   // Cierra la asignación activa anterior y crea la nueva
   check(await supabase.from('assignments').update({ status: 'finished' }).eq('client_id', clientId).eq('status', 'active'));
   return check(

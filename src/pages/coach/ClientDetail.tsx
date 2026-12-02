@@ -96,7 +96,7 @@ function AssignCard({ clientId, sex, days, programs, active, activeProg, onDone 
   const suggested = programs.filter((p) => !sex || sex === 'otro' || p.sex?.toLowerCase() === sex);
   const others = programs.filter((p) => !suggested.includes(p));
   const [editing, setEditing] = useState(!active);
-  const [pid, setPid] = useState(active?.program_id ?? suggested.find((p) => p.days_per_week <= Math.max(days, 2))?.id ?? programs[0]?.id ?? '');
+  const [pid, setPid] = useState(activeProg?.source_program_id ?? suggested.find((p) => p.days_per_week <= Math.max(days, 2))?.id ?? programs[0]?.id ?? '');
   const [start, setStart] = useState(todayISO());
   const [mode, setMode] = useState<'rpe' | 'pct1rm'>(active?.intensity_mode ?? 'rpe');
   const [notes, setNotes] = useState(active?.coach_notes ?? '');
@@ -117,6 +117,7 @@ function AssignCard({ clientId, sex, days, programs, active, activeProg, onDone 
             {active.coach_notes && <><dt>Nota</dt><dd>{active.coach_notes}</dd></>}
           </dl>
           <div className="ex-actions">
+            <Link className="btn btn-primary" to={`/panel/programas/${active.program_id}`}>Ajustar su programa</Link>
             <button className="btn btn-ghost" onClick={() => setEditing(true)}>Cambiar programa</button>
             <button className="btn btn-ghost" onClick={async () => {
               await updateAssignment(active.id, { intensity_mode: active.intensity_mode === 'rpe' ? 'pct1rm' : 'rpe' });
@@ -156,7 +157,7 @@ function AssignCard({ clientId, sex, days, programs, active, activeProg, onDone 
               catch (e) { setErr(e); } finally { setBusy(false); }
             }}>{busy ? 'Asignando…' : active ? 'Asignar nuevo programa' : 'Asignar programa'}</button>
           </div>
-          {active && <p className="muted mini" style={{ margin: 0 }}>El programa actual se cerrará; su historial se conserva.</p>}
+          <p className="muted mini" style={{ margin: 0 }}>El cliente recibe su propia copia: podrás ajustarla sin tocar la plantilla.{active ? ' El programa actual se cerrará; su historial se conserva.' : ''}</p>
         </>
       )}
     </section>

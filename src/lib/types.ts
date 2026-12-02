@@ -47,6 +47,8 @@ export interface Exercise {
   video_url: string | null;
   regression_id: string | null;
   progression_id: string | null;
+  core?: string | null;
+  archived?: boolean;
 }
 
 export interface Prescription {
@@ -101,6 +103,9 @@ export interface Program {
   next_progression: string | null;
   rules: string[];
   archived: boolean;
+  client_id?: string | null;
+  source_program_id?: string | null;
+  updated_at?: string;
 }
 
 export interface FullProgram extends Program {
