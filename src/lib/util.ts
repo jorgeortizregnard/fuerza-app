@@ -211,3 +211,62 @@ export function tonnage(sets: DoneSet[]): number {
 }
 
 export const fmtKg = (n: number) => `${n.toLocaleString('es-ES', { maximumFractionDigits: 1 })} kg`;
+
+// ───────── 1RM estimado (tabla de cargas de la NSCA) ─────────
+/**
+ * NSCA Training Load Chart (adaptada de Landers, 1984): % del 1RM según las
+ * repeticiones máximas completadas. La tabla no trae 11 reps: se interpola.
+ */
+export const NSCA_PCT: Record<number, number> = { 1: 100, 2: 95, 3: 93, 4: 90, 5: 87, 6: 85, 7: 83, 8: 80, 9: 77, 10: 75, 11: 72.5, 12: 70 };
+
+/** 1RM estimado de una serie: kg ÷ %1RM de la tabla. Fuera de 1-12 reps no se estima. */
+export function estimate1RM(kg: number | null | undefined, reps: number): number | null {
+  const pct = NSCA_PCT[reps];
+  if (!kg || kg <= 0 || !pct) return null;
+  return Math.round((kg / (pct / 100)) * 2) / 2; // a 0,5 kg
+}
+
+/** Mejor 1RM estimado de un conjunto de series de un ejercicio */
+export function best1RM(sets: { kg: number | null; reps: string | null }[]): number | null {
+  let best: number | null = null;
+  for (const s of sets) {
+    const e = estimate1RM(s.kg, repsOf(s.reps));
+    if (e != null && (best == null || e > best)) best = e;
+  }
+  return best;
+}
+
+/** Básicos que Jorge quiere seguir de cerca (si el cliente los tiene programados o los ha hecho) */
+export const KEY_LIFTS: { key: string; label: string; kind: '1rm' | 'reps'; match: (e: { id: string; name: string }) => boolean }[] = [
+  { key: 'power_clean', label: 'Power clean', kind: '1rm', match: (e) => /power clean|cargada de potencia/i.test(e.name) && !/hang|colgad/i.test(e.name) },
+  { key: 'hang_power_clean', label: 'Hang power clean', kind: '1rm', match: (e) => /(hang|colgad).*(clean|cargada)|(clean|cargada).*(hang|colgad)/i.test(e.name) },
+  { key: 'box_squat', label: 'Sentadilla al cajón', kind: '1rm', match: (e) => ['box_squat', 'front_box_squat'].includes(e.id) },
+  { key: 'squat', label: 'Sentadilla libre', kind: '1rm', match: (e) => e.id === 'sentadilla_barra' || /^(back|front) squat$|sentadilla (trasera|frontal) con barra/i.test(e.name) },
+  { key: 'deadlift', label: 'Peso muerto', kind: '1rm', match: (e) => e.id === 'peso_muerto_barra' },
+  { key: 'hex_deadlift', label: 'Peso muerto con barra hexagonal', kind: '1rm', match: (e) => e.id === 'peso_muerto_hex' },
+  { key: 'pullups', label: 'Dominadas (máximo de repeticiones)', kind: 'reps', match: (e) => e.id === 'dominada' }
+];
+
+/** Lunes de la semana de una fecha (clave de semana YYYY-MM-DD) */
+export function weekKey(d: Date): string {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Racha: semanas seguidas cumpliendo al menos 2/3 de las sesiones semanales.
+ * La semana en curso solo suma si ya está cumplida (no rompe la racha).
+ */
+export function streakWeeks(completedAt: string[], perWeek: number, now = new Date()): number {
+  const need = Math.max(1, Math.ceil((perWeek * 2) / 3));
+  const count = new Map<string, number>();
+  for (const iso of completedAt) { const k = weekKey(new Date(iso)); count.set(k, (count.get(k) ?? 0) + 1); }
+  const d = new Date(now);
+  let streak = (count.get(weekKey(d)) ?? 0) >= need ? 1 : 0;
+  for (;;) {
+    d.setDate(d.getDate() - 7);
+    if ((count.get(weekKey(d)) ?? 0) >= need) streak++;
+    else return streak;
+  }
+}

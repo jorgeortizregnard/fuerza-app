@@ -130,7 +130,7 @@ export async function updateAssignment(id: string, patch: Partial<Assignment>) {
 
 // ───────── 1RM ─────────
 export async function getOneRepMaxes(clientId: string): Promise<Map<string, OneRepMax>> {
-  const rows = check(await supabase.from('one_rep_maxes').select('*').eq('client_id', clientId).order('tested_on', { ascending: false })) as OneRepMax[];
+  const rows = check(await supabase.from('one_rep_maxes').select('*').eq('client_id', clientId).order('tested_on', { ascending: false }).order('created_at', { ascending: false })) as OneRepMax[];
   const m = new Map<string, OneRepMax>();
   for (const r of rows) if (!m.has(r.exercise_id)) m.set(r.exercise_id, r);
   return m;

@@ -4,6 +4,7 @@ import {
   addOneRepMax, assignProgram, getExercises, getIntake, getOneRepMaxes, getProfile, getProgram, listAssignments,
   listClientSessions, listPrograms, listSetLogs, markSessionSeen, replyToSession, setClientActive, updateAssignment
 } from '../../lib/api';
+import Progress from '../../components/Progress';
 import { supabase } from '../../lib/supabase';
 import type { FullProgram, SessionLog, SetLog } from '../../lib/types';
 import { age, currentWeek, DAY_LETTERS, dayTitle, FEELINGS, fmtDate, GOALS, PARQ, todayISO, WEEKDAYS } from '../../lib/util';
@@ -76,6 +77,10 @@ export default function ClientDetail() {
           )}
         </div>
 
+        <section className="stack" style={{ gap: 12 }}>
+          <div className="eyebrow">Progreso</div>
+          <Progress sets={d.sets} sessions={d.sessions} program={activeProg ?? null} exercises={d.exercises} orm={d.orm} you={false} />
+        </section>
         <section className="card">
           <div className="eyebrow" style={{ marginBottom: 6 }}>Sesiones y feedback</div>
           {d.sessions.length === 0 && <p className="muted">Aún no ha registrado ninguna sesión.</p>}
@@ -181,10 +186,10 @@ function OrmCard({ clientId, program, orm, exercises, onDone }: {
   return (
     <section className="card stack">
       <div className="eyebrow">1RM del cliente</div>
-      <p className="muted mini" style={{ margin: 0 }}>Con el modo %1RM, la app le muestra los kg objetivo de cada serie redondeados a 2,5 kg.</p>
+      <p className="muted mini" style={{ margin: 0 }}>Con el modo %1RM, la app le muestra los kg objetivo de cada serie redondeados a 2,5 kg. Cuando sus series estiman un 1RM mayor (tabla de la NSCA), la app lo sube sola; para bajarlo, guarda aquí un valor nuevo.</p>
       {ids.map((eid) => (
         <div key={eid} className="row">
-          <div style={{ flex: 1 }} className="mini"><b>{exercises.get(eid)?.name ?? eid}</b>{orm.get(eid) && <div className="muted">Actual: {orm.get(eid)!.kg} kg · {fmtDate(orm.get(eid)!.tested_on)}</div>}</div>
+          <div style={{ flex: 1 }} className="mini"><b>{exercises.get(eid)?.name ?? eid}</b>{orm.get(eid) && <div className="muted">Actual: {orm.get(eid)!.kg} kg · {fmtDate(orm.get(eid)!.tested_on)}{orm.get(eid)!.source === 'estimated' ? ' · estimado por la app (NSCA)' : ''}</div>}</div>
           <input className="orm-in num" inputMode="decimal" placeholder="kg" value={vals[eid] ?? ''} onChange={(e) => setVals((v) => ({ ...v, [eid]: e.target.value }))}
             aria-label={`1RM ${exercises.get(eid)?.name}`} />
         </div>
