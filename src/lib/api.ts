@@ -1,6 +1,6 @@
-import { supabase } from './supabase';
+import { supabase, url as SB_URL, key as SB_KEY } from './supabase';
 import type {
-  Assignment, Exercise, FullProgram, Intake, OneRepMax, Profile, Program, ProgramBlock, ProgramDay, ProgramItem, SessionLog, SetLog
+  Assignment, Exercise, FullProgram, Intake, Message, OneRepMax, Profile, Program, ProgramBlock, ProgramDay, ProgramItem, SessionLog, SetLog
 } from './types';
 
 function check<T>(res: { data: T | null; error: { message: string } | null }): T {
@@ -235,4 +235,81 @@ export async function coachOverview(coachId: string) {
     supabase.from('session_logs').select('*').in('client_id', ids).order('started_at', { ascending: false }).then(check)
   ]);
   return { clients, intakes: intakes as Intake[], assignments: assignments as Assignment[], sessions: sessions as SessionLog[] };
+}
+
+// ───────── Mensajes y vídeos del cliente ─────────
+/** Tamaño máximo de vídeo que admite Supabase en el plan gratuito */
+export const MAX_VIDEO_MB = 50;
+
+export async function listMessages(clientId: string): Promise<Message[]> {
+  return check(
+    await supabase.from('messages').select('*').eq('client_id', clientId).order('created_at', { ascending: true }).limit(500)
+  ) as Message[];
+}
+
+export async function sendMessage(m: Pick<Message, 'client_id' | 'sender_id' | 'body' | 'video_path' | 'exercise_id'>): Promise<Message> {
+  return check(await supabase.from('messages').insert(m).select().single()) as Message;
+}
+
+/** Marca como leídos los mensajes que me han enviado en esta conversación */
+export async function markMessagesRead(clientId: string, me: string) {
+  check(
+    await supabase.from('messages').update({ read_at: new Date().toISOString() })
+      .eq('client_id', clientId).neq('sender_id', me).is('read_at', null)
+  );
+}
+
+export async function unreadMessages(clientId: string, me: string): Promise<number> {
+  const { count, error } = await supabase.from('messages').select('id', { count: 'exact', head: true })
+    .eq('client_id', clientId).neq('sender_id', me).is('read_at', null);
+  if (error) throw new Error(error.message);
+  return count ?? 0;
+}
+
+/** Últimos mensajes de todos los clientes del entrenador (para la bandeja) */
+export async function listInbox(clientIds: string[]): Promise<Message[]> {
+  if (!clientIds.length) return [];
+  return check(
+    await supabase.from('messages').select('*').in('client_id', clientIds).order('created_at', { ascending: false }).limit(1000)
+  ) as Message[];
+}
+
+export async function signedVideoUrls(paths: string[]): Promise<Map<string, string>> {
+  const m = new Map<string, string>();
+  if (!paths.length) return m;
+  const { data, error } = await supabase.storage.from('client-videos').createSignedUrls(paths, 60 * 60 * 6);
+  if (error) throw new Error(error.message);
+  for (const r of data ?? []) if (r.signedUrl && r.path) m.set(r.path, r.signedUrl);
+  return m;
+}
+
+/**
+ * Sube un vídeo a la carpeta del cliente (client-videos/<cliente>/...).
+ * Se hace con XHR para poder enseñar el progreso, que en vídeos grandes tarda.
+ */
+export async function uploadClientVideo(clientId: string, file: File, onProgress: (pct: number) => void): Promise<string> {
+  const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+  const path = `${clientId}/${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID()}.${ext}`;
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token || !SB_URL || !SB_KEY) throw new Error('Tu sesión ha caducado. Vuelve a entrar.');
+  await new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${SB_URL}/storage/v1/object/client-videos/${path}`);
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('apikey', SB_KEY!);
+    xhr.setRequestHeader('Content-Type', file.type || 'video/mp4');
+    xhr.setRequestHeader('x-upsert', 'false');
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve();
+      let msg = `Error ${xhr.status}`;
+      try { msg = JSON.parse(xhr.responseText).message ?? msg; } catch { /* texto plano */ }
+      if (xhr.status === 413 || /size|large/i.test(msg)) msg = `El vídeo es demasiado grande (máximo ${MAX_VIDEO_MB} MB).`;
+      reject(new Error(msg));
+    };
+    xhr.onerror = () => reject(new Error('No se pudo subir el vídeo. Revisa la conexión e inténtalo de nuevo.'));
+    xhr.send(file);
+  });
+  return path;
 }

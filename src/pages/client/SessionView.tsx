@@ -257,6 +257,11 @@ export default function SessionView() {
               return (
                 <div className="ex-body">
                   <Video ex={ex} />
+                  {isLoggable(b) && (
+                    <button className="btn btn-ghost send-video" onClick={() => nav(`/app/chat?ejercicio=${encodeURIComponent(exId(it))}`)}>
+                      📹 Envía tu vídeo para que lo revise tu entrenador
+                    </button>
+                  )}
                   {ex?.notes && <p className="mini" style={{ margin: 0 }}><b>Técnica:</b> {ex.notes}</p>}
                   {it.notes && it.notes !== ex?.notes && <div className="note-coach"><b>Nota del entrenador:</b> {it.notes}</div>}
                   {prev && <div className="muted mini">Última vez: {prev.map((s) => `${s.kg ?? '–'} kg × ${s.reps ?? '?'}`).join(' · ')}</div>}

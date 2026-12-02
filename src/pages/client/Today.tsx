@@ -6,7 +6,7 @@ import { Logo } from '../../components/ui';
 
 export default function Today() {
   const { profile } = useAuth();
-  const { data } = useClient();
+  const { data, unread } = useClient();
   const nav = useNavigate();
   const { assignment: a, program: p, logs } = data;
   const first = (profile?.full_name ?? '').split(' ')[0];
@@ -70,6 +70,17 @@ export default function Today() {
             <h2>¡Programa completado!</h2>
             <p style={{ margin: 0 }}>Gran trabajo. Tu entrenador te preparará el siguiente bloque.</p>
           </section>
+        )}
+
+        {unread > 0 && (
+          <Link to="/app/chat" className="card coachnote msg-alert" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <div className="avatar" style={{ width: 38, height: 38, fontSize: 15 }}>E</div>
+            <div className="grow">
+              <div className="eyebrow">Tu entrenador</div>
+              <p style={{ margin: 0, fontWeight: 600 }}>Tienes {unread === 1 ? 'un mensaje nuevo' : `${unread} mensajes nuevos`}</p>
+            </div>
+            <span className="pill pill-today num">{unread}</span>
+          </Link>
         )}
 
         <div className="kpis">

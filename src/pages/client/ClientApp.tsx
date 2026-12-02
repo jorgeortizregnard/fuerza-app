@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { NavLink, Route, Routes } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
-import { getActiveAssignment, getExercises, getOneRepMaxes, getProgram, listSessionLogs } from '../../lib/api';
+import { unreadMessages, getActiveAssignment, getExercises, getOneRepMaxes, getProgram, listSessionLogs } from '../../lib/api';
 import { isOffline, readLocal, startOutbox, useOutbox, withPending, writeLocal } from '../../lib/outbox';
 import type { Assignment, Exercise, FullProgram, OneRepMax, SessionLog } from '../../lib/types';
 import { ErrorBox, Icon, Loading, useLoad } from '../../components/ui';
@@ -10,6 +10,7 @@ import ProgramView from './ProgramView';
 import SessionView from './SessionView';
 import History from './History';
 import ProfileView from './ProfileView';
+import ChatView from './ChatView';
 
 export interface ClientData {
   assignment: Assignment | null;
@@ -34,12 +35,25 @@ function SyncBar() {
   );
 }
 
-const Ctx = createContext<{ data: ClientData; reload: () => void }>(null as never);
+const Ctx = createContext<{ data: ClientData; reload: () => void; unread: number; refreshUnread: () => void }>(null as never);
 export const useClient = () => useContext(Ctx);
 
 export default function ClientApp() {
   const { profile } = useAuth();
   useEffect(startOutbox, []);
+  // Mensajes del entrenador sin leer (se revisa cada minuto y al volver a la app)
+  const [unread, setUnread] = useState(0);
+  const refreshUnread = useCallback(() => {
+    if (!profile || isOffline()) return;
+    unreadMessages(profile.id, profile.id).then(setUnread).catch(() => {});
+  }, [profile]);
+  useEffect(() => {
+    refreshUnread();
+    const id = setInterval(refreshUnread, 60_000);
+    const vis = () => document.visibilityState === 'visible' && refreshUnread();
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', vis); };
+  }, [refreshUnread]);
   const { data, error, loading, reload } = useLoad<ClientData>(async () => {
     const key = `fuerza:snap:${profile!.id}`;
     let snap: Snapshot;
@@ -71,13 +85,14 @@ export default function ClientApp() {
     <div className="app">
       <SyncBar />
       {loading && !data ? <Loading /> : error ? <main><ErrorBox error={error} /></main> : (
-        <Ctx.Provider value={{ data: data!, reload }}>
+        <Ctx.Provider value={{ data: data!, reload, unread, refreshUnread }}>
           <Routes>
             <Route index element={<Today />} />
             <Route path="programa" element={<ProgramView />} />
             <Route path="sesion/:week/:dayId" element={<SessionView />} />
             <Route path="historial" element={<History />} />
             <Route path="perfil" element={<ProfileView />} />
+            <Route path="chat" element={<ChatView />} />
           </Routes>
         </Ctx.Provider>
       )}
@@ -85,6 +100,9 @@ export default function ClientApp() {
         <div className="in">
           <NavLink end to="/app" className="tab" style={({ isActive }) => ({ color: isActive ? 'var(--accent)' : undefined })}>{Icon.home}Hoy</NavLink>
           <NavLink to="/app/programa" className="tab" style={({ isActive }) => ({ color: isActive ? 'var(--accent)' : undefined })}>{Icon.cal}Programa</NavLink>
+          <NavLink to="/app/chat" className="tab" style={({ isActive }) => ({ color: isActive ? 'var(--accent)' : undefined })}>
+            {Icon.chat}Entrenador{unread > 0 && <span className="tab-badge num" aria-label={`${unread} sin leer`}>{unread}</span>}
+          </NavLink>
           <NavLink to="/app/historial" className="tab" style={({ isActive }) => ({ color: isActive ? 'var(--accent)' : undefined })}>{Icon.chart}Historial</NavLink>
           <NavLink to="/app/perfil" className="tab" style={({ isActive }) => ({ color: isActive ? 'var(--accent)' : undefined })}>{Icon.user}Perfil</NavLink>
         </div>

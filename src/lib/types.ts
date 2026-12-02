@@ -157,3 +157,15 @@ export interface OneRepMax {
   kg: number;
   tested_on: string;
 }
+
+export interface Message {
+  id: string;
+  client_id: string;
+  sender_id: string;
+  body: string | null;
+  video_path: string | null;
+  exercise_id: string | null;
+  session_log_id: string | null;
+  read_at: string | null;
+  created_at: string;
+}
