@@ -169,3 +169,45 @@ export function fmtRest(rest: string | null | undefined): string {
   const r = s % 60;
   return m && r ? `${m}:${String(r).padStart(2, '0')} min` : m ? `${m} min` : `${r} s`;
 }
+
+// ───────── Récords ─────────
+export interface PersonalRecord {
+  exercise_id: string;
+  kind: 'kg' | 'reps';
+  kg: number;
+  reps: number;
+  /** Marca anterior que se ha superado */
+  prevKg: number;
+  prevReps: number;
+}
+
+type DoneSet = { exercise_id: string; kg: number | null; reps: string | null; done?: boolean };
+export const repsOf = (r: string | null | undefined) => parseInt(r ?? '', 10) || 0;
+
+/**
+ * ¿Esta serie es un récord frente al historial? Dos tipos:
+ * - de peso: más kg que nunca en ese ejercicio;
+ * - de repeticiones: más reps que nunca con ese peso o más.
+ * La primera vez que se hace un ejercicio no cuenta como récord.
+ */
+export function recordFor(history: DoneSet[], exerciseId: string, kg: number | null, reps: number): PersonalRecord | null {
+  if (kg == null || kg <= 0 || reps <= 0) return null;
+  const h = history.filter((s) => s.exercise_id === exerciseId && s.done !== false && s.kg != null && s.kg > 0 && repsOf(s.reps) > 0);
+  if (!h.length) return null;
+  const maxKg = Math.max(...h.map((s) => s.kg!));
+  if (kg > maxKg) {
+    const best = Math.max(...h.filter((s) => s.kg === maxKg).map((s) => repsOf(s.reps)));
+    return { exercise_id: exerciseId, kind: 'kg', kg, reps, prevKg: maxKg, prevReps: best };
+  }
+  const atLeast = h.filter((s) => s.kg! >= kg);
+  const maxReps = Math.max(...atLeast.map((s) => repsOf(s.reps)));
+  if (reps > maxReps) return { exercise_id: exerciseId, kind: 'reps', kg, reps, prevKg: kg, prevReps: maxReps };
+  return null;
+}
+
+/** Kg movidos: suma de kg × repeticiones de las series hechas */
+export function tonnage(sets: DoneSet[]): number {
+  return sets.filter((s) => s.done !== false && s.kg).reduce((t, s) => t + (s.kg ?? 0) * repsOf(s.reps), 0);
+}
+
+export const fmtKg = (n: number) => `${n.toLocaleString('es-ES', { maximumFractionDigits: 1 })} kg`;

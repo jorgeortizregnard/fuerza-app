@@ -120,7 +120,8 @@ let syncing = false;
 export function flush(): Promise<void> {
   if (flushing) return flushing;
   if (isOffline()) return Promise.resolve();
-  flushing = (async () => {
+  const run1 = (async () => {
+    await Promise.resolve(); // nunca terminar antes de quedar registrado en `flushing`
     syncing = true;
     window.dispatchEvent(new Event(EVENT));
     try {
@@ -144,11 +145,14 @@ export function flush(): Promise<void> {
       }
     } finally {
       syncing = false;
-      flushing = null;
       window.dispatchEvent(new Event(EVENT));
     }
   })();
-  return flushing;
+  flushing = run1;
+  void run1.finally(() => {
+    if (flushing === run1) flushing = null;
+  });
+  return run1;
 }
 
 let started = false;

@@ -333,3 +333,20 @@ a.btn{text-decoration:none}
 .rest-timer .bar i{background:var(--grad);transition:width .25s linear}
 .sets input.auto{color:var(--muted);font-style:italic}
 .syncbar{position:sticky;top:0;z-index:20;background:var(--warn-soft);color:var(--fg);font-size:13px;font-weight:600;text-align:center;padding:6px 16px;border-bottom:1px solid var(--line)}
+
+/* ── Récords y resumen de sesión ── */
+.pr-toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:30;width:min(408px,calc(100% - 32px));display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:18px;background:var(--grad);color:#fff;box-shadow:0 14px 34px rgba(90,76,240,.45);animation:pr-in .45s cubic-bezier(.2,1.4,.4,1);cursor:pointer}
+.pr-toast-medal{font-size:34px;line-height:1;animation:pr-pop .6s .15s both}
+.pr-toast-title{font-family:var(--display);font-weight:900;font-stretch:115%;text-transform:uppercase;font-size:15px;letter-spacing:.02em}
+.pr-toast-name{font-weight:700}
+.pr-toast-detail{font-size:13px;opacity:.92}
+@keyframes pr-in{from{opacity:0;transform:translate(-50%,-24px) scale(.96)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@keyframes pr-pop{0%{transform:scale(.3) rotate(-20deg)}70%{transform:scale(1.25) rotate(8deg)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.pr-toast,.pr-toast-medal{animation:none}}
+.summary-scrim{align-items:flex-end}
+.summary{padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
+.summary .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+.summary-change{border-radius:12px;padding:10px 12px;font-size:14px;font-weight:600}
+.summary-change.up{background:var(--ok-soft);color:var(--ok)}
+
+.pr .grow{flex:1;min-width:0}

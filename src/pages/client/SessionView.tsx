@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useClient } from './ClientApp';
-import { findSession, listSetLogs } from '../../lib/api';
+import { findSession, listClientSessions, listClientSetLogs, listSetLogs } from '../../lib/api';
 import { enqueue, isOffline, readLocal, writeLocal } from '../../lib/outbox';
 import type { ProgramBlock, ProgramItem, SessionLog, SetLog } from '../../lib/types';
-import { DAY_LETTERS, dayTitle, FEELINGS, fmtRest, isLoggable, parseRest, presFor, round25, setCount } from '../../lib/util';
+import {
+  DAY_LETTERS, dayTitle, FEELINGS, fmtKg, fmtRest, isLoggable, parseRest, presFor, recordFor, repsOf, round25, setCount, tonnage,
+  type PersonalRecord
+} from '../../lib/util';
 import { ErrorBox, Icon, Loading, PresChips, Sheet, Video, useLoad } from '../../components/ui';
 
 /** auto = valor sugerido (lo de la última vez o el objetivo), aún sin tocar por el cliente */
@@ -30,22 +33,30 @@ export default function SessionView() {
   const [open, setOpen] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [timer, setTimer] = useState<Timer | null>(null);
+  const [toast, setToast] = useState<PersonalRecord | null>(null);
+  const [summary, setSummary] = useState(false);
   const audio = useRef<AudioContext | null>(null);
 
   // Sesión actual + histórico de series para "la última vez". Sin conexión usamos lo guardado en el móvil.
   const loaded = useLoad(async () => {
-    if (!a || !day) return { session: null, sets: [] as SetLog[], prev: [] as SetLog[] };
-    const prevKey = `fuerza:prev:${a.id}`;
+    type Hist = { prev: SetLog[]; prevSessions: SessionLog[] };
+    if (!a || !day) return { session: null, sets: [] as SetLog[], prev: [] as SetLog[], prevSessions: [] as SessionLog[] };
+    // Historial de todas sus sesiones (también de programas anteriores) para "la última vez" y los récords
+    const prevKey = `fuerza:hist:${a.client_id}`;
     const local = data.logs.find((l) => l.week === week && l.day_id === day.id) ?? null;
     try {
       if (isOffline()) throw new Error('offline');
       const s = (await findSession(a, week, day.id)) ?? local;
-      const others = data.logs.filter((l) => l.id !== s?.id && l.id !== local?.id).map((l) => l.id);
-      const [sets, prev] = await Promise.all([s ? listSetLogs([s.id]).catch(() => []) : Promise.resolve([]), listSetLogs(others)]);
-      writeLocal(prevKey, prev);
-      return { session: s, sets, prev };
+      const all = await listClientSessions(a.client_id, 500);
+      const prevSessions = [...all, ...data.logs.filter((l) => !all.some((x) => x.id === l.id))]
+        .filter((l) => l.id !== s?.id && l.id !== local?.id);
+      const skip = [s?.id, local?.id].filter(Boolean) as string[];
+      const [sets, prev] = await Promise.all([s ? listSetLogs([s.id]).catch(() => []) : Promise.resolve([]), listClientSetLogs(a.client_id, skip)]);
+      writeLocal(prevKey, { prev, prevSessions } satisfies Hist);
+      return { session: s, sets, prev, prevSessions };
     } catch {
-      return { session: local, sets: [] as SetLog[], prev: readLocal<SetLog[]>(prevKey, []) };
+      const h = readLocal<Hist>(prevKey, { prev: [], prevSessions: [] });
+      return { session: local, sets: [] as SetLog[], ...h };
     }
   }, [a?.id, day?.id, week]);
 
@@ -90,7 +101,7 @@ export default function SessionView() {
   // Series de la última sesión en la que hizo cada ejercicio
   const lastSets = useMemo(() => {
     const m = new Map<string, SetLog[]>();
-    const started = new Map(data.logs.map((l) => [l.id, l.started_at]));
+    const started = new Map([...(loaded.data?.prevSessions ?? []), ...data.logs].map((l) => [l.id, l.started_at]));
     const bySession = new Map<string, SetLog[]>();
     for (const s of loaded.data?.prev ?? []) {
       if (s.kg == null && !s.reps) continue;
@@ -108,6 +119,16 @@ export default function SessionView() {
 
   const done = Boolean(session?.completed_at);
   const exId = (it: ProgramItem) => (alt[it.id] && it.alternative_id ? it.alternative_id : it.exercise_id);
+  const items = new Map(day.blocks.flatMap((b) => b.items.map((it) => [it.id, it] as const)));
+  /** Series marcadas en esta sesión, con el ejercicio realmente hecho */
+  const sessionSets = (skipKey?: string) =>
+    Object.entries(rows).flatMap(([k, r]) => {
+      const it = items.get(k.split(':')[0]);
+      if (!it || !r.done || k === skipKey) return [];
+      return [{ exercise_id: exId(it), kg: num(r.kg), reps: r.reps, done: true }];
+    });
+  const exName = (id: string) => exercises.get(id)?.name ?? id;
+
   const kgTargetOf = (it: ProgramItem) => {
     const pres = presFor(it, week);
     const one = a.intensity_mode === 'pct1rm' ? orm.get(exId(it)) : undefined;
@@ -181,6 +202,12 @@ export default function SessionView() {
     const next = { ...cur, done: true, auto: false };
     setRows((r) => ({ ...r, [k]: next }));
     persist(it, n, next);
+    // ¿Récord? Se compara con todo su historial y con lo ya hecho hoy
+    const rec = recordFor([...(loaded.data?.prev ?? []), ...sessionSets(k)], exId(it), num(next.kg), repsOf(next.reps));
+    if (rec) {
+      setToast(rec);
+      try { navigator.vibrate?.([60, 40, 60, 40, 140]); } catch { /* sin vibración */ }
+    }
     // Descanso: en bloques de varios ejercicios (A1/A2) se descansa al terminar la vuelta
     const last = b.items[b.items.length - 1];
     if (isLoggable(b) && (b.items.length === 1 || it.id === last.id)) startRest(b);
@@ -295,11 +322,109 @@ export default function SessionView() {
           setSession({ ...s, completed_at, session_rpe: rpe, feeling, feedback: fb || null });
           setFinishing(false);
           setTimer(null);
-          reload();
-          nav('/app');
+          setToast(null);
+          setSummary(true);
         }} />
       )}
+
+      {toast && <RecordToast rec={toast} name={exName(toast.exercise_id)} onClose={() => setToast(null)} />}
+
+      {summary && (() => {
+        const today = sessionSets();
+        const prev = loaded.data?.prev ?? [];
+        // Récords de la sesión: la mejor marca nueva de cada ejercicio frente a su historial
+        const recs = new Map<string, PersonalRecord>();
+        for (const st of today) {
+          const r = recordFor(prev, st.exercise_id, st.kg, repsOf(st.reps));
+          const old = recs.get(st.exercise_id);
+          if (r && (!old || (r.kind === 'kg' && (old.kind !== 'kg' || r.kg > old.kg)) || (r.kind === old.kind && r.kind === 'reps' && r.kg * r.reps > old.kg * old.reps))) recs.set(st.exercise_id, r);
+        }
+        // Mismo día de entrenamiento la última vez
+        const last = (loaded.data?.prevSessions ?? []).filter((l) => l.day_id === day.id && l.completed_at)
+          .sort((x, y) => y.started_at.localeCompare(x.started_at))[0];
+        const lastTon = last ? tonnage(prev.filter((x) => x.session_log_id === last.id)) : 0;
+        const ton = tonnage(today);
+        const start = session?.started_at ? Date.parse(session.started_at) : NaN;
+        const mins = Math.round((Date.now() - start) / 60000);
+        return (
+          <SessionSummary
+            title={dayTitle(day.name)}
+            minutes={mins > 0 && mins < 240 ? mins : null}
+            doneSets={doneSets} allSets={allSets} tonnage={ton}
+            change={lastTon > 0 && ton > 0 ? Math.round(((ton - lastTon) / lastTon) * 100) : null}
+            totalSessions={data.logs.filter((l) => l.completed_at && l.id !== session?.id).length + 1}
+            records={[...recs.values()].map((r) => ({ ...r, name: exName(r.exercise_id) }))}
+            onClose={() => { reload(); nav('/app'); }}
+          />
+        );
+      })()}
     </>
+  );
+}
+
+const recordText = (r: PersonalRecord) =>
+  r.kind === 'kg'
+    ? `${fmtKg(r.kg)} × ${r.reps} · antes ${fmtKg(r.prevKg)}`
+    : `${r.reps} reps con ${fmtKg(r.kg)} · antes ${r.prevReps}`;
+
+/** Aviso de récord al marcar la serie */
+function RecordToast({ rec, name, onClose }: { rec: PersonalRecord; name: string; onClose: () => void }) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const id = setTimeout(() => close.current(), 5000);
+    return () => clearTimeout(id);
+  }, [rec]);
+  return (
+    <div className="pr-toast" role="status" aria-live="polite" onClick={onClose}>
+      <div className="pr-toast-medal" aria-hidden>🏆</div>
+      <div>
+        <div className="pr-toast-title">¡Nuevo récord {rec.kind === 'kg' ? 'de peso' : 'de repeticiones'}!</div>
+        <div className="pr-toast-name">{name}</div>
+        <div className="pr-toast-detail num">{recordText(rec)}</div>
+      </div>
+    </div>
+  );
+}
+
+function SessionSummary({ title, minutes, doneSets, allSets, tonnage: ton, change, totalSessions, records, onClose }: {
+  title: string; minutes: number | null; doneSets: number; allSets: number; tonnage: number; change: number | null;
+  totalSessions: number; records: (PersonalRecord & { name: string })[]; onClose: () => void;
+}) {
+  return (
+    <div className="scrim summary-scrim">
+      <div className="sheet summary" role="dialog" aria-modal="true" aria-labelledby="sum-title">
+        <section className="hero summary-hero">
+          <div className="eyebrow">Sesión {totalSessions} completada</div>
+          <h2 id="sum-title">{records.length ? '¡Día de récords!' : '¡Buen trabajo!'}</h2>
+          <p style={{ margin: 0, opacity: 0.92 }}>{title}</p>
+        </section>
+        <div className="kpis">
+          <div className="kpi"><b className="num">{doneSets}<small style={{ fontSize: 14 }}>/{allSets}</small></b><span>series</span></div>
+          <div className="kpi"><b className="num">{ton ? Math.round(ton).toLocaleString('es-ES') : '—'}</b><span>kg movidos</span></div>
+          <div className="kpi"><b className="num">{minutes ?? '—'}</b><span>minutos</span></div>
+        </div>
+        {change != null && change > 0 && (
+          <div className="summary-change up">+{change}% de kg movidos que la última vez que hiciste este día</div>
+        )}
+        {records.length > 0 && (
+          <section className="card">
+            <div className="eyebrow" style={{ marginBottom: 6 }}>Tus récords de hoy</div>
+            {records.map((r) => (
+              <div className="pr" key={r.exercise_id}>
+                <div className="medal">★</div>
+                <div className="grow">
+                  <div style={{ fontWeight: 600 }}>{r.name}</div>
+                  <div className="muted mini num">{recordText(r)}</div>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+        <p className="muted mini" style={{ margin: 0 }}>Tu entrenador verá tu valoración y te responderá aquí.</p>
+        <button className="btn btn-primary btn-block" onClick={onClose} autoFocus>Volver a Hoy</button>
+      </div>
+    </div>
   );
 }
 

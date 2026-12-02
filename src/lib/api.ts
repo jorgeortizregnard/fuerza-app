@@ -172,6 +172,20 @@ export async function listSetLogs(sessionIds: string[]): Promise<SetLog[]> {
   return check(await supabase.from('set_logs').select('*').in('session_log_id', sessionIds).order('set_number')) as SetLog[];
 }
 
+/** Todas las series hechas por el cliente (en páginas de 1000, el máximo por consulta). */
+export async function listClientSetLogs(clientId: string, exclude: string[] = []): Promise<SetLog[]> {
+  const out: SetLog[] = [];
+  for (let from = 0; ; from += 1000) {
+    const rows = check(
+      await supabase.from('set_logs').select('*, session_logs!inner(client_id)')
+        .eq('session_logs.client_id', clientId).eq('done', true)
+        .order('created_at', { ascending: false }).range(from, from + 999)
+    ) as (SetLog & { session_logs?: unknown })[];
+    for (const { session_logs: _, ...r } of rows) if (!exclude.includes(r.session_log_id)) out.push(r);
+    if (rows.length < 1000 || from >= 9000) return out;
+  }
+}
+
 export async function saveSet(s: Omit<SetLog, 'id'>) {
   return check(
     await supabase.from('set_logs').upsert(s, { onConflict: 'session_log_id,item_id,set_number' }).select().single()
