@@ -11,6 +11,7 @@ export type Op =
   | { kind: 'session'; row: NewSession }
   | { kind: 'set'; row: Omit<SetLog, 'id'> }
   | { kind: 'delSet'; session_log_id: string; item_id: string; set_number: number }
+  | { kind: 'orm'; row: { id: string; client_id: string; exercise_id: string; kg: number; tested_on: string; source: 'estimated' } }
   | { kind: 'finish'; id: string; completed_at: string; session_rpe: number | null; feeling: number | null; feedback: string | null };
 
 type Entry = Op & { tries?: number };
@@ -105,6 +106,9 @@ async function run(op: Op) {
       check(await supabase.from('set_logs').delete()
         .eq('session_log_id', resolveId(op.session_log_id)).eq('item_id', op.item_id).eq('set_number', op.set_number));
       return;
+    case 'orm':
+      check(await supabase.from('one_rep_maxes').upsert(op.row, { onConflict: 'id', ignoreDuplicates: true }));
+      return;
     case 'finish':
       check(await supabase.from('session_logs')
         .update({ completed_at: op.completed_at, session_rpe: op.session_rpe, feeling: op.feeling, feedback: op.feedback })
@@ -198,4 +202,9 @@ export function withPending(logs: SessionLog[], assignmentId: string): SessionLo
     }
   }
   return out;
+}
+
+/** 1RM estimados que aún no han llegado al servidor */
+export function pendingOrms(clientId: string) {
+  return queue().flatMap((op) => (op.kind === 'orm' && op.row.client_id === clientId ? [op.row] : []));
 }

@@ -1,14 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { NavLink, Route, Routes } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { unreadMessages, getActiveAssignment, getExercises, getOneRepMaxes, getProgram, listSessionLogs } from '../../lib/api';
-import { isOffline, readLocal, startOutbox, useOutbox, withPending, writeLocal } from '../../lib/outbox';
+import { isOffline, pendingOrms, readLocal, startOutbox, useOutbox, withPending, writeLocal } from '../../lib/outbox';
 import type { Assignment, Exercise, FullProgram, OneRepMax, SessionLog } from '../../lib/types';
 import { ErrorBox, Icon, Loading, useLoad } from '../../components/ui';
 import Today from './Today';
 import ProgramView from './ProgramView';
 import SessionView from './SessionView';
-import History from './History';
+import ProgressView from './ProgressView';
 import ProfileView from './ProfileView';
 import ChatView from './ChatView';
 
@@ -77,7 +77,7 @@ export default function ClientApp() {
       program: snap.program,
       logs: snap.assignment ? withPending(snap.logs, snap.assignment.id) : snap.logs,
       exercises: new Map(snap.exercises.map((x) => [x.id, x])),
-      orm: new Map(snap.orm.map((x) => [x.exercise_id, x]))
+      orm: new Map([...snap.orm, ...pendingOrms(profile!.id)].map((x) => [x.exercise_id, x]))
     };
   }, [profile?.id]);
 
@@ -90,7 +90,8 @@ export default function ClientApp() {
             <Route index element={<Today />} />
             <Route path="programa" element={<ProgramView />} />
             <Route path="sesion/:week/:dayId" element={<SessionView />} />
-            <Route path="historial" element={<History />} />
+            <Route path="progreso" element={<ProgressView />} />
+            <Route path="historial" element={<Navigate to="/app/progreso" replace />} />
             <Route path="perfil" element={<ProfileView />} />
             <Route path="chat" element={<ChatView />} />
           </Routes>
@@ -103,7 +104,7 @@ export default function ClientApp() {
           <NavLink to="/app/chat" className="tab" style={({ isActive }) => ({ color: isActive ? 'var(--accent)' : undefined })}>
             {Icon.chat}Entrenador{unread > 0 && <span className="tab-badge num" aria-label={`${unread} sin leer`}>{unread}</span>}
           </NavLink>
-          <NavLink to="/app/historial" className="tab" style={({ isActive }) => ({ color: isActive ? 'var(--accent)' : undefined })}>{Icon.chart}Historial</NavLink>
+          <NavLink to="/app/progreso" className="tab" style={({ isActive }) => ({ color: isActive ? 'var(--accent)' : undefined })}>{Icon.chart}Progreso</NavLink>
           <NavLink to="/app/perfil" className="tab" style={({ isActive }) => ({ color: isActive ? 'var(--accent)' : undefined })}>{Icon.user}Perfil</NavLink>
         </div>
       </nav>

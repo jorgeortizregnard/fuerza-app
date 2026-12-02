@@ -390,3 +390,18 @@ a.btn{text-decoration:none}
 .inbox-row .grow{flex:1;min-width:0}
 .inbox-preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chat-end{scroll-margin-bottom:200px}
+
+/* ── Gráficas de progreso ── */
+.chart{width:100%;height:auto;display:block;overflow:visible}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.chart .axis{fill:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
+.chart .line{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.chart .dot{fill:var(--surface);stroke:var(--accent);stroke-width:2}
+.chart .dot.last{fill:var(--accent)}
+.chart .val{fill:var(--fg);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.chart .val.small{font-size:9.5px;font-weight:600;fill:var(--muted)}
+.chart .vbar{fill:var(--accent-soft)}
+.chart .vbar.cur{fill:var(--accent)}
+.lift-val{white-space:nowrap;font-family:var(--display);font-weight:900;font-stretch:112%;font-size:24px;line-height:1;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.up-txt{color:var(--ok);font-weight:600}
+.simple-item .session{width:auto;flex:none}

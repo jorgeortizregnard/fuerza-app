@@ -5,7 +5,7 @@ import { findSession, listClientSessions, listClientSetLogs, listSetLogs } from 
 import { enqueue, isOffline, readLocal, writeLocal } from '../../lib/outbox';
 import type { ProgramBlock, ProgramItem, SessionLog, SetLog } from '../../lib/types';
 import {
-  DAY_LETTERS, dayTitle, FEELINGS, fmtKg, fmtRest, isLoggable, parseRest, presFor, recordFor, repsOf, round25, setCount, tonnage,
+  best1RM, DAY_LETTERS, dayTitle, FEELINGS, fmtKg, fmtRest, isLoggable, parseRest, presFor, recordFor, repsOf, round25, setCount, tonnage,
   type PersonalRecord
 } from '../../lib/util';
 import { ErrorBox, Icon, Loading, PresChips, Sheet, Video, useLoad } from '../../components/ui';
@@ -35,6 +35,7 @@ export default function SessionView() {
   const [timer, setTimer] = useState<Timer | null>(null);
   const [toast, setToast] = useState<PersonalRecord | null>(null);
   const [summary, setSummary] = useState(false);
+  const [ormUpdates, setOrmUpdates] = useState<OrmUpdate[]>([]);
   const audio = useRef<AudioContext | null>(null);
 
   // Sesión actual + histórico de series para "la última vez". Sin conexión usamos lo guardado en el móvil.
@@ -151,6 +152,27 @@ export default function SessionView() {
     };
   }
   const rowOf = (it: ProgramItem, n: number) => rows[key(it.id, n)] ?? suggested(it, n);
+
+  /**
+   * Reajuste del 1RM con la tabla de la NSCA: si la mejor serie de hoy estima un 1RM
+   * mayor que el que tiene, se guarda como nuevo 1RM (estimado). Solo sube: para
+   * bajarlo, lo cambia el entrenador en la ficha.
+   */
+  function adjust1RM(): OrmUpdate[] {
+    const byEx = new Map<string, { kg: number | null; reps: string | null }[]>();
+    for (const st of sessionSets()) byEx.set(st.exercise_id, [...(byEx.get(st.exercise_id) ?? []), st]);
+    const out: OrmUpdate[] = [];
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    for (const [exercise_id, sets] of byEx) {
+      const est = best1RM(sets);
+      const cur = orm.get(exercise_id)?.kg ?? null;
+      if (est == null || (cur != null && est <= cur)) continue;
+      enqueue({ kind: 'orm', row: { id: crypto.randomUUID(), client_id: a!.client_id, exercise_id, kg: est, tested_on: today, source: 'estimated' } });
+      out.push({ exercise_id, name: exName(exercise_id), from: cur, to: est });
+    }
+    return out;
+  }
 
   function ensureSession(): SessionLog {
     if (session) return session;
@@ -328,6 +350,7 @@ export default function SessionView() {
           setFinishing(false);
           setTimer(null);
           setToast(null);
+          setOrmUpdates(adjust1RM());
           setSummary(true);
         }} />
       )}
@@ -359,6 +382,7 @@ export default function SessionView() {
             change={lastTon > 0 && ton > 0 ? Math.round(((ton - lastTon) / lastTon) * 100) : null}
             totalSessions={data.logs.filter((l) => l.completed_at && l.id !== session?.id).length + 1}
             records={[...recs.values()].map((r) => ({ ...r, name: exName(r.exercise_id) }))}
+            ormUpdates={ormUpdates}
             onClose={() => { reload(); nav('/app'); }}
           />
         );
@@ -392,9 +416,11 @@ function RecordToast({ rec, name, onClose }: { rec: PersonalRecord; name: string
   );
 }
 
-function SessionSummary({ title, minutes, doneSets, allSets, tonnage: ton, change, totalSessions, records, onClose }: {
+type OrmUpdate = { exercise_id: string; name: string; from: number | null; to: number };
+
+function SessionSummary({ title, minutes, doneSets, allSets, tonnage: ton, change, totalSessions, records, ormUpdates, onClose }: {
   title: string; minutes: number | null; doneSets: number; allSets: number; tonnage: number; change: number | null;
-  totalSessions: number; records: (PersonalRecord & { name: string })[]; onClose: () => void;
+  totalSessions: number; records: (PersonalRecord & { name: string })[]; ormUpdates: OrmUpdate[]; onClose: () => void;
 }) {
   return (
     <div className="scrim summary-scrim">
@@ -424,6 +450,21 @@ function SessionSummary({ title, minutes, doneSets, allSets, tonnage: ton, chang
                 </div>
               </div>
             ))}
+          </section>
+        )}
+        {ormUpdates.length > 0 && (
+          <section className="card">
+            <div className="eyebrow" style={{ marginBottom: 6 }}>Tu 1RM sube</div>
+            {ormUpdates.map((u) => (
+              <div className="pr" key={u.exercise_id}>
+                <div className="medal">↑</div>
+                <div className="grow">
+                  <div style={{ fontWeight: 600 }}>{u.name}</div>
+                  <div className="muted mini num">{u.from != null ? `${fmtKg(u.from)} → ` : ''}{fmtKg(u.to)} estimado</div>
+                </div>
+              </div>
+            ))}
+            <p className="muted mini" style={{ margin: '6px 0 0' }}>Calculado con la tabla de la NSCA. Tus próximos kg por % ya usan este valor.</p>
           </section>
         )}
         <p className="muted mini" style={{ margin: 0 }}>Tu entrenador verá tu valoración y te responderá aquí.</p>

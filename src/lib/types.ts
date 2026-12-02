@@ -156,6 +156,7 @@ export interface OneRepMax {
   exercise_id: string;
   kg: number;
   tested_on: string;
+  source?: 'coach' | 'test' | 'estimated';
 }
 
 export interface Message {
