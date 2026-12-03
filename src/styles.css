@@ -401,6 +401,7 @@ a.btn{text-decoration:none}
 .chart .val{fill:var(--fg);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 .chart .val.small{font-size:9.5px;font-weight:600;fill:var(--muted)}
 .chart .vbar{fill:var(--accent-soft)}
+.chart .target{stroke:var(--accent);stroke-width:1.5;stroke-dasharray:4 4;opacity:.7}
 .chart .vbar.cur{fill:var(--accent)}
 .lift-val{white-space:nowrap;font-family:var(--display);font-weight:900;font-stretch:112%;font-size:24px;line-height:1;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
 .up-txt{color:var(--ok);font-weight:600}
