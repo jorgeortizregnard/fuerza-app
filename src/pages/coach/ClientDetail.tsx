@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   addOneRepMax, assignProgram, getExercises, getIntake, getOneRepMaxes, getProfile, getProgram, listAssignments,
-  listClientSessions, listPrograms, listSetLogs, markSessionSeen, replyToSession, setClientActive, updateAssignment
+  listClientSessions, listPrograms, listSetLogs, listWeights, markSessionSeen, replyToSession, setClientActive, updateAssignment
 } from '../../lib/api';
 import Progress from '../../components/Progress';
 import { fetchCycle, type CycleData } from '../../lib/cycle';
@@ -13,9 +13,10 @@ import { ErrorBox, Icon, Loading, useLoad } from '../../components/ui';
 export default function ClientDetail() {
   const { id } = useParams();
   const { data, error, loading, reload } = useLoad(async () => {
-    const [profile, intake, assignments, programs, sessions, orm, exercises, cycle] = await Promise.all([
+    const [profile, intake, assignments, programs, sessions, orm, exercises, cycle, weights] = await Promise.all([
       getProfile(id!), getIntake(id!), listAssignments(id!), listPrograms(), listClientSessions(id!, 100), getOneRepMaxes(id!), getExercises(),
-      fetchCycle(id!, 14).catch(() => ({ settings: null, daily: [] }))
+      fetchCycle(id!, 14).catch(() => ({ settings: null, daily: [] })),
+      listWeights(id!).catch(() => [])
     ]);
     const active = assignments.find((a) => a.status === 'active') ?? null;
     const programIds = [...new Set(sessions.map((s) => s.assignment_id).map((aid) => assignments.find((a) => a.id === aid)?.program_id).filter(Boolean) as string[])];
@@ -23,7 +24,7 @@ export default function ClientDetail() {
     const progs = new Map<string, FullProgram>();
     for (const pid of programIds) progs.set(pid, await getProgram(pid));
     const sets = await listSetLogs(sessions.map((s) => s.id));
-    return { profile, intake, assignments, active, programs, sessions, orm, exercises, cycle, progs, sets };
+    return { profile, intake, assignments, active, programs, sessions, orm, exercises, cycle, weights, progs, sets };
   }, [id]);
 
   if (loading && !data) return <Loading />;
@@ -54,6 +55,7 @@ export default function ClientDetail() {
                   <dt>Edad</dt><dd>{age(i.birth_date) ?? '—'} años ({fmtDate(i.birth_date, { day: 'numeric', month: 'short', year: 'numeric' })})</dd>
                   <dt>Sexo</dt><dd style={{ textTransform: 'capitalize' }}>{i.sex ?? '—'}</dd>
                   <dt>Altura · peso</dt><dd>{i.height_cm} cm · {i.weight_kg} kg</dd>
+                  {d.weights.length > 0 && <><dt>Peso anotado</dt><dd>{d.weights.map((w) => `${fmtDate(w.measured_on)}: ${Number(w.weight_kg).toLocaleString('es-ES')} kg`).join(' · ')}</dd></>}
                   <dt>Experiencia</dt><dd>{i.years_experience} años · {i.used_weights ? 'ha usado pesas' : 'no ha usado pesas'}</dd>
                   <dt>Días</dt><dd>{WEEKDAYS.filter((w) => i.available_days.includes(w.id)).map((w) => w.short).join(' · ')} ({i.available_days.length})</dd>
                   <dt>Objetivos</dt><dd>{GOALS.filter((g) => i.goals.includes(g.id)).map((g) => g.label).join(', ')}{i.goals_other ? ` · ${i.goals_other}` : ''}</dd>
