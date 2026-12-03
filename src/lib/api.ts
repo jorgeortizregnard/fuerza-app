@@ -21,6 +21,18 @@ export async function getIntake(clientId: string): Promise<Intake | null> {
   return check(await supabase.from('client_intake').select('*').eq('client_id', clientId).maybeSingle());
 }
 
+/** El cliente actualiza su peso, días u objetivos. El peso nuevo queda también en su historial. */
+export async function updateIntake(clientId: string, patch: Pick<Intake, 'weight_kg' | 'available_days' | 'goals' | 'goals_other'>, prevWeight: number | null) {
+  check(await supabase.from('client_intake').update({ ...patch, updated_at: new Date().toISOString() }).eq('client_id', clientId));
+  if (patch.weight_kg != null && patch.weight_kg !== prevWeight)
+    check(await supabase.from('body_metrics').insert({ client_id: clientId, weight_kg: patch.weight_kg }));
+}
+
+export async function listWeights(clientId: string, limit = 6): Promise<{ measured_on: string; weight_kg: number }[]> {
+  return check(await supabase.from('body_metrics').select('measured_on, weight_kg').eq('client_id', clientId).not('weight_kg', 'is', null)
+    .order('measured_on', { ascending: false }).limit(limit));
+}
+
 export async function saveIntake(intake: Intake, fullName: string) {
   check(await supabase.from('client_intake').upsert({ ...intake, updated_at: new Date().toISOString() }));
   check(await supabase.from('profiles').update({ full_name: fullName, onboarded: true }).eq('id', intake.client_id));
