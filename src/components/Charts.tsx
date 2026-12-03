@@ -53,16 +53,17 @@ export function LineChart({ points, unit, height = 150, label }: { points: Point
   );
 }
 
-export function BarChart({ bars, height = 150, label }: { bars: { key: string; label: string; v: number; current?: boolean }[]; height?: number; label: string }) {
+export function BarChart({ bars, height = 150, label, target }: { bars: { key: string; label: string; v: number; current?: boolean }[]; height?: number; label: string; target?: number }) {
   const H = height;
   const L = 6, R = 6, T = 18, B = 22;
-  const max = Math.max(1, ...bars.map((b) => b.v));
+  const max = Math.max(1, target ?? 0, ...bars.map((b) => b.v));
   const slot = (W - L - R) / bars.length;
   const bw = Math.min(26, slot * 0.62);
   const k = (v: number) => (v >= 10000 ? `${fmtN(Math.round(v / 100) / 10)}k` : fmtN(Math.round(v)));
   return (
     <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
       <line x1={L} x2={W - R} y1={H - B} y2={H - B} className="grid" />
+      {target != null && <line x1={L} x2={W - R} y1={H - B - (target / max) * (H - T - B)} y2={H - B - (target / max) * (H - T - B)} className="target" />}
       {bars.map((b, i) => {
         const h = (b.v / max) * (H - T - B);
         const cx = L + slot * i + slot / 2;

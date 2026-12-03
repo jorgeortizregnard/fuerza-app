@@ -82,7 +82,7 @@ export default function ClientDetail() {
 
         <section className="stack" style={{ gap: 12 }}>
           <div className="eyebrow">Progreso</div>
-          <Progress sets={d.sets} sessions={d.sessions} program={activeProg ?? null} exercises={d.exercises} orm={d.orm} you={false} />
+          <Progress sets={d.sets} sessions={d.sessions} program={activeProg ?? null} exercises={d.exercises} assignmentId={d.active?.id} you={false} />
         </section>
         <section className="card">
           <div className="eyebrow" style={{ marginBottom: 6 }}>Sesiones y feedback</div>
