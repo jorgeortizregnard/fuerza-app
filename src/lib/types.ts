@@ -136,6 +136,7 @@ export interface SessionLog {
   feedback: string | null;
   coach_reply: string | null;
   coach_seen_at: string | null;
+  cycle_phase?: string | null;
 }
 
 export interface SetLog {
@@ -169,4 +170,24 @@ export interface Message {
   session_log_id: string | null;
   read_at: string | null;
   created_at: string;
+}
+
+export type CycleStatus = 'ciclo' | 'no_compartir' | 'menopausia' | 'posmenopausia';
+
+export interface CycleSettings {
+  client_id: string;
+  status?: CycleStatus;
+  last_period_start: string | null;
+  cycle_length: number | null;
+  period_length: number | null;
+  updated_at?: string;
+}
+
+export interface CycleDaily {
+  client_id: string;
+  day: string;
+  bleeding: boolean | null;
+  symptoms: string[];
+  energy: number | null;
+  notes: string | null;
 }

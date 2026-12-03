@@ -405,3 +405,21 @@ a.btn{text-decoration:none}
 .lift-val{white-space:nowrap;font-family:var(--display);font-weight:900;font-stretch:112%;font-size:24px;line-height:1;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
 .up-txt{color:var(--ok);font-weight:600}
 .simple-item .session{width:auto;flex:none}
+
+/* ── Ciclo menstrual ── */
+.cycle-card{border-left:4px solid var(--violet)}
+.cycle-card.menstrual{border-left-color:var(--hot)}
+.cycle-card.folicular{border-left-color:var(--ok)}
+.cycle-card.ovulatoria{border-left-color:var(--accent)}
+.cycle-card.lutea{border-left-color:var(--warn)}
+.phase-ring{flex:none}
+.phase-ring .track{fill:none;stroke:var(--surface-2);stroke-width:6}
+.phase-ring .prog{fill:none;stroke:var(--violet);stroke-width:6;stroke-linecap:round}
+.phase-ring text{font-family:var(--display);font-weight:900;font-size:16px;fill:var(--fg)}
+.sym{border:1.5px solid var(--line);background:var(--surface);color:var(--fg);border-radius:99px;padding:7px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.sym[aria-pressed="true"]{background:var(--violet);border-color:transparent;color:#fff}
+.opts-col{display:flex;flex-direction:column;gap:8px}
+.opt-wide{border-radius:14px;display:flex;flex-direction:column;gap:2px;width:100%}
+.opt-wide .mini{font-weight:400;opacity:.85}
+.sr-date{position:absolute;opacity:0;inset:0;width:100%;cursor:pointer}
+label.btn{position:relative;overflow:hidden}
