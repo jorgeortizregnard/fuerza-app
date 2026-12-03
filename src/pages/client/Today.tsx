@@ -3,9 +3,17 @@ import { useAuth } from '../../lib/auth';
 import { useClient } from './ClientApp';
 import { adherence, currentWeek, DAY_LETTERS, dayTitle, fmtDate, nextSession } from '../../lib/util';
 import { Logo } from '../../components/ui';
+import { CycleCard } from '../../components/Cycle';
+import { useCycle } from '../../lib/cycle';
+import { localISO } from '../../lib/util';
 
 export default function Today() {
   const { profile } = useAuth();
+  const cycle = useCycle(profile?.id);
+  const cycleCard = (
+    <CycleCard settings={cycle.data?.settings ?? null} today={cycle.data?.daily.find((d) => d.day === localISO())}
+      onSettings={cycle.saveSettings} onDaily={cycle.saveDaily} />
+  );
   const { data, unread } = useClient();
   const nav = useNavigate();
   const { assignment: a, program: p, logs } = data;
@@ -28,6 +36,7 @@ export default function Today() {
             <h2>En preparación</h2>
             <p style={{ margin: 0, opacity: 0.92 }}>Tu entrenador está revisando tu registro y te asignará el programa muy pronto. Te aparecerá aquí.</p>
           </section>
+            {cycleCard}
         </main>
       </>
     );
@@ -71,6 +80,8 @@ export default function Today() {
             <p style={{ margin: 0 }}>Gran trabajo. Tu entrenador te preparará el siguiente bloque.</p>
           </section>
         )}
+
+        {cycleCard}
 
         {unread > 0 && (
           <Link to="/app/chat" className="card coachnote msg-alert" style={{ textDecoration: 'none', color: 'inherit' }}>

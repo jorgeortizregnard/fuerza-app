@@ -270,3 +270,64 @@ export function streakWeeks(completedAt: string[], perWeek: number, now = new Da
     else return streak;
   }
 }
+
+// ───────── Ciclo menstrual ─────────
+export const CYCLE_STATUS: { id: import('./types').CycleStatus; label: string; hint: string }[] = [
+  { id: 'ciclo', label: 'Sí, quiero registrar mi ciclo', hint: 'Verás en qué fase estás y un consejo para entrenar cada día.' },
+  { id: 'no_compartir', label: 'Prefiero no dar esta información', hint: 'Puedes cambiarlo cuando quieras desde tu perfil.' },
+  { id: 'menopausia', label: 'Estoy en la menopausia', hint: 'Podrás anotar cómo te encuentras para que tu entrenador lo tenga en cuenta.' },
+  { id: 'posmenopausia', label: 'Estoy en la posmenopausia', hint: 'Podrás anotar cómo te encuentras para que tu entrenador lo tenga en cuenta.' }
+];
+export const cycleStatusLabel = (s?: string | null) =>
+  ({ ciclo: 'Registra su ciclo', no_compartir: 'Prefiere no compartirlo', menopausia: 'Menopausia', posmenopausia: 'Posmenopausia' } as Record<string, string>)[s ?? ''] ?? '—';
+
+export type CyclePhaseId = 'menstrual' | 'folicular' | 'ovulatoria' | 'lutea';
+export const PHASES: Record<CyclePhaseId, { name: string; tip: string }> = {
+  menstrual: {
+    name: 'Fase menstrual',
+    tip: 'Escucha a tu cuerpo. Si notas dolor o poca energía, baja un punto el RPE o quita una serie: moverte suele sentar bien. Si te encuentras bien, entrena con normalidad.'
+  },
+  folicular: {
+    name: 'Fase folicular',
+    tip: 'Muchas mujeres se sienten con más energía en estos días. Buen momento para apretar y buscar tus mejores marcas si te encuentras bien.'
+  },
+  ovulatoria: {
+    name: 'Fase ovulatoria',
+    tip: 'Sueles tener buena energía. Cuida el calentamiento y la técnica, sobre todo en saltos, cambios de dirección y cargas altas.'
+  },
+  lutea: {
+    name: 'Fase lútea',
+    tip: 'Puede que el esfuerzo se note más y descanses peor. Hidrátate bien y, si hoy cuesta más, ajusta las cargas sin agobiarte: también cuenta.'
+  }
+};
+
+export const MENO_TIP =
+  'El entrenamiento de fuerza ayuda a cuidar tus huesos, tus músculos y tu descanso. Si hoy notas sofocos o cansancio, baja un poco la intensidad, hidrátate y no te saltes el calentamiento.';
+
+export const CYCLE_SYMPTOMS = ['Dolor menstrual', 'Cansancio', 'Hinchazón', 'Dolor de cabeza', 'Sensibilidad en el pecho', 'Cambios de humor', 'He dormido mal', 'Antojos'];
+export const MENO_SYMPTOMS = ['Sofocos', 'Sudores nocturnos', 'He dormido mal', 'Dolor articular', 'Cansancio', 'Cambios de humor', 'Niebla mental', 'Dolor de cabeza'];
+
+/** Fecha local YYYY-MM-DD */
+export function localISO(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Día del ciclo y fase estimada a partir de la última regla.
+ * Ovulación estimada 14 días antes del final del ciclo; ventana ovulatoria de ±1 día.
+ * Si el ciclo ya debería haber terminado, `late` es true (se le pregunta si le ha bajado).
+ */
+export function cyclePhase(c: { last_period_start: string | null; cycle_length: number | null; period_length: number | null }, today = new Date()) {
+  if (!c.last_period_start) return null;
+  const len = Math.min(45, Math.max(21, c.cycle_length || 28));
+  const per = Math.min(10, Math.max(2, c.period_length || 5));
+  const days = daysBetween(parseDate(c.last_period_start), today);
+  if (days < 0) return null;
+  const late = days >= len;
+  // Si la regla se retrasa seguimos contando (no volvemos a empezar) y la fase es la lútea
+  const day = days + 1;
+  const ov = len - 14;
+  const phase: CyclePhaseId = late ? 'lutea' : day <= per ? 'menstrual' : day < ov - 1 ? 'folicular' : day <= ov + 1 ? 'ovulatoria' : 'lutea';
+  const nextIn = Math.max(0, len - days);
+  return { day, len, phase, late, overdueDays: late ? days - len + 1 : 0, nextIn };
+}

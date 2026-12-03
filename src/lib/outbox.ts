@@ -12,7 +12,8 @@ export type Op =
   | { kind: 'set'; row: Omit<SetLog, 'id'> }
   | { kind: 'delSet'; session_log_id: string; item_id: string; set_number: number }
   | { kind: 'orm'; row: { id: string; client_id: string; exercise_id: string; kg: number; tested_on: string; source: 'estimated' } }
-  | { kind: 'finish'; id: string; completed_at: string; session_rpe: number | null; feeling: number | null; feedback: string | null };
+  | { kind: 'upsert'; table: 'cycle_daily' | 'cycle_settings'; key: string; onConflict: string; row: Record<string, unknown> }
+  | { kind: 'finish'; id: string; completed_at: string; session_rpe: number | null; feeling: number | null; feedback: string | null; cycle_phase?: string | null };
 
 type Entry = Op & { tries?: number };
 
@@ -65,6 +66,7 @@ export function enqueue(op: Op) {
     q = q.filter((e) => !((e.kind === 'set' && setKey(e.row) === k) || (e.kind === 'delSet' && setKey(e) === k)));
   }
   if (op.kind === 'finish') q = q.filter((e) => !(e.kind === 'finish' && e.id === op.id));
+  if (op.kind === 'upsert') q = q.filter((e) => !(e.kind === 'upsert' && e.table === op.table && e.key === op.key));
   save([...q, op]);
   void flush();
 }
@@ -109,9 +111,15 @@ async function run(op: Op) {
     case 'orm':
       check(await supabase.from('one_rep_maxes').upsert(op.row, { onConflict: 'id', ignoreDuplicates: true }));
       return;
+    case 'upsert':
+      check(await supabase.from(op.table).upsert(op.row, { onConflict: op.onConflict }));
+      return;
     case 'finish':
       check(await supabase.from('session_logs')
-        .update({ completed_at: op.completed_at, session_rpe: op.session_rpe, feeling: op.feeling, feedback: op.feedback })
+        .update({
+          completed_at: op.completed_at, session_rpe: op.session_rpe, feeling: op.feeling, feedback: op.feedback,
+          ...(op.cycle_phase !== undefined ? { cycle_phase: op.cycle_phase } : {})
+        })
         .eq('id', resolveId(op.id)));
       return;
   }
@@ -207,4 +215,9 @@ export function withPending(logs: SessionLog[], assignmentId: string): SessionLo
 /** 1RM estimados que aún no han llegado al servidor */
 export function pendingOrms(clientId: string) {
   return queue().flatMap((op) => (op.kind === 'orm' && op.row.client_id === clientId ? [op.row] : []));
+}
+
+/** Cambios pendientes de una tabla (para mostrarlos aunque aún no hayan llegado) */
+export function pendingUpserts(table: 'cycle_daily' | 'cycle_settings') {
+  return queue().flatMap((op) => (op.kind === 'upsert' && op.table === table ? [op.row] : []));
 }

@@ -5,9 +5,9 @@ import {
   listClientSessions, listPrograms, listSetLogs, markSessionSeen, replyToSession, setClientActive, updateAssignment
 } from '../../lib/api';
 import Progress from '../../components/Progress';
-import { supabase } from '../../lib/supabase';
+import { fetchCycle, type CycleData } from '../../lib/cycle';
 import type { FullProgram, SessionLog, SetLog } from '../../lib/types';
-import { age, currentWeek, DAY_LETTERS, dayTitle, FEELINGS, fmtDate, GOALS, PARQ, todayISO, WEEKDAYS } from '../../lib/util';
+import { age, currentWeek, cyclePhase, cycleStatusLabel, PHASES, type CyclePhaseId, DAY_LETTERS, dayTitle, FEELINGS, fmtDate, GOALS, PARQ, todayISO, WEEKDAYS } from '../../lib/util';
 import { ErrorBox, Icon, Loading, useLoad } from '../../components/ui';
 
 export default function ClientDetail() {
@@ -15,7 +15,7 @@ export default function ClientDetail() {
   const { data, error, loading, reload } = useLoad(async () => {
     const [profile, intake, assignments, programs, sessions, orm, exercises, cycle] = await Promise.all([
       getProfile(id!), getIntake(id!), listAssignments(id!), listPrograms(), listClientSessions(id!, 100), getOneRepMaxes(id!), getExercises(),
-      supabase.from('cycle_settings').select('*').eq('client_id', id!).maybeSingle().then((r) => r.data)
+      fetchCycle(id!, 14).catch(() => ({ settings: null, daily: [] }))
     ]);
     const active = assignments.find((a) => a.status === 'active') ?? null;
     const programIds = [...new Set(sessions.map((s) => s.assignment_id).map((aid) => assignments.find((a) => a.id === aid)?.program_id).filter(Boolean) as string[])];
@@ -58,7 +58,6 @@ export default function ClientDetail() {
                   <dt>Días</dt><dd>{WEEKDAYS.filter((w) => i.available_days.includes(w.id)).map((w) => w.short).join(' · ')} ({i.available_days.length})</dd>
                   <dt>Objetivos</dt><dd>{GOALS.filter((g) => i.goals.includes(g.id)).map((g) => g.label).join(', ')}{i.goals_other ? ` · ${i.goals_other}` : ''}</dd>
                   <dt>PAR-Q</dt><dd>{i.parq_flag ? <span className="pill pill-hot">Revisar con médico</span> : <span className="pill pill-ok">Apto</span>}</dd>
-                  {i.track_cycle && <><dt>Ciclo</dt><dd>Lo registra{d.cycle?.last_period_start ? ` · última regla ${fmtDate(d.cycle.last_period_start)} · ciclo ${d.cycle.cycle_length} d` : ''}{d.cycle?.hormonal_contraception ? ' · anticonceptivo hormonal' : ''}</dd></>}
                 </dl>
                 {i.parq_flag && (
                   <div className="alert">
@@ -69,6 +68,8 @@ export default function ClientDetail() {
               </>
             )}
           </section>
+
+          {i?.sex === 'mujer' && <CycleCoachCard cycle={d.cycle} />}
 
           <AssignCard clientId={d.profile.id} sex={i?.sex ?? null} days={i?.available_days.length ?? 0} programs={d.programs} active={d.active} activeProg={activeProg} onDone={reload} />
 
@@ -218,7 +219,7 @@ function SessionRow({ s, prog, sets, exName, onChange }: { s: SessionLog; prog?:
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 600 }}>Semana {s.week} · {day ? dayTitle(day.name) : ''}</div>
           <div className="muted mini">
-            {s.completed_at ? fmtDate(s.completed_at) : 'Sin terminar'}{s.session_rpe ? ` · RPE ${s.session_rpe}` : ''}{s.feeling ? ` · ${FEELINGS[s.feeling - 1]}` : ''}
+            {s.completed_at ? fmtDate(s.completed_at) : 'Sin terminar'}{s.session_rpe ? ` · RPE ${s.session_rpe}` : ''}{s.feeling ? ` · ${FEELINGS[s.feeling - 1]}` : ''}{s.cycle_phase ? ` · ${phaseName(s.cycle_phase)}` : ''}
           </div>
           {s.feedback && <div className="mini" style={{ marginTop: 2 }}>“{s.feedback}”</div>}
         </div>
@@ -244,5 +245,41 @@ function SessionRow({ s, prog, sets, exName, onChange }: { s: SessionLog; prog?:
         }}>{busy ? 'Enviando…' : 'Enviar respuesta'}</button>
       </div>
     </details>
+  );
+}
+
+const phaseName = (tag: string) => PHASES[tag as CyclePhaseId]?.name ?? cycleStatusLabel(tag);
+
+/** Ciclo de la clienta: lo que ha decidido compartir, fase estimada y síntomas recientes */
+function CycleCoachCard({ cycle }: { cycle: CycleData }) {
+  const s = cycle.settings;
+  const status = s ? s.status ?? 'ciclo' : null;
+  const ph = s && status === 'ciclo' ? cyclePhase(s) : null;
+  const days = cycle.daily.filter((x) => x.symptoms?.length || x.bleeding);
+  return (
+    <section className="card stack">
+      <div className="eyebrow">Ciclo menstrual</div>
+      {!status ? <p className="muted" style={{ margin: 0 }}>No ha indicado nada sobre su ciclo.</p> : (
+        <dl className="kv">
+          <dt>Comparte</dt><dd>{cycleStatusLabel(status)}</dd>
+          {status === 'ciclo' && (
+            <>
+              <dt>Hoy</dt><dd>{ph ? ph.late ? `Regla retrasada ${ph.overdueDays} d (día ${ph.day})` : `${PHASES[ph.phase].name} · día ${ph.day} de ${ph.len}` : 'Sin fecha de última regla'}</dd>
+              {s?.last_period_start && <><dt>Última regla</dt><dd>{fmtDate(s.last_period_start)} · ciclo de {s.cycle_length} d</dd></>}
+            </>
+          )}
+        </dl>
+      )}
+      {status && status !== 'no_compartir' && (
+        days.length === 0 ? <div className="muted mini">Sin síntomas anotados en las últimas 2 semanas.</div> : (
+          <div className="stack" style={{ gap: 4 }}>
+            <div className="label">Últimas 2 semanas</div>
+            {days.map((x) => (
+              <div key={x.day} className="mini"><b>{fmtDate(x.day)}</b>: {[x.bleeding ? 'regla' : '', ...(x.symptoms ?? [])].filter(Boolean).join(', ')}</div>
+            ))}
+          </div>
+        )
+      )}
+    </section>
   );
 }

@@ -4,6 +4,8 @@ import { supabase } from '../../lib/supabase';
 import { getIntake } from '../../lib/api';
 import { age, GOALS, WEEKDAYS } from '../../lib/util';
 import { ErrorBox, useLoad } from '../../components/ui';
+import { CycleForm, cycleFormError, cycleFormFrom, cycleFormToRow, type CycleFormValue } from '../../components/Cycle';
+import { useCycle } from '../../lib/cycle';
 
 export default function ProfileView() {
   const { profile, signOut } = useAuth();
@@ -29,6 +31,7 @@ export default function ProfileView() {
             </dl>
           )}
         </section>
+        {i?.sex === 'mujer' && <CycleSection clientId={profile!.id} />}
         <section className="card stack">
           <div className="field">
             <label htmlFor="pw">Cambiar contraseña</label>
@@ -44,5 +47,29 @@ export default function ProfileView() {
         <button className="btn btn-danger" onClick={signOut}>Cerrar sesión</button>
       </main>
     </>
+  );
+}
+
+/** Ajustes del ciclo: compartirlo o no, menopausia o posmenopausia, y las fechas */
+function CycleSection({ clientId }: { clientId: string }) {
+  const cycle = useCycle(clientId);
+  const saved = cycle.data?.settings ?? null;
+  const [v, setV] = useState<CycleFormValue | null>(null);
+  const [ok, setOk] = useState(false);
+  const value = v ?? cycleFormFrom(saved);
+  const err = v ? cycleFormError(v) : null;
+  return (
+    <section className="card stack">
+      <div className="eyebrow">Ciclo menstrual</div>
+      <p className="muted mini" style={{ margin: 0 }}>Nos ayuda a adaptar tu entrenamiento. Puedes cambiarlo o dejar de compartirlo cuando quieras.</p>
+      <CycleForm value={value} onChange={(x) => { setV(x); setOk(false); }} />
+      {v && err && <div className="muted mini">{err}</div>}
+      {v && (
+        <button className="btn btn-primary" disabled={Boolean(err)} onClick={() => { cycle.saveSettings(cycleFormToRow(v)); setV(null); setOk(true); }}>
+          Guardar
+        </button>
+      )}
+      {ok && <div className="alert info">Guardado.</div>}
+    </section>
   );
 }

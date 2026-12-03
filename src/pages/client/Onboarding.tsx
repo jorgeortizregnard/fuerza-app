@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase';
 import type { Intake } from '../../lib/types';
 import { GOALS, PARQ, WEEKDAYS } from '../../lib/util';
 import { ErrorBox, Logo, Toggle } from '../../components/ui';
+import { CycleForm, cycleFormError, cycleFormFrom, cycleFormToRow, type CycleFormValue } from '../../components/Cycle';
 
 type YN = boolean | null;
 
@@ -18,8 +19,8 @@ export default function Onboarding() {
     first: parts[0] ?? '', last: parts.slice(1).join(' '), birth: '', sex: '' as '' | 'mujer' | 'hombre' | 'otro',
     height: '', weight: '', parq: Array<YN>(7).fill(null), years: '', weights: null as YN,
     days: [] as string[], goals: [] as string[], other: '',
-    cycle: null as YN, lastPeriod: '', cycleLen: '28', periodLen: '5', contraception: null as YN
   });
+  const [cycle, setCycle] = useState<CycleFormValue>(cycleFormFrom(null));
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((s) => ({ ...s, [k]: v }));
   const toggleIn = (k: 'days' | 'goals', v: string) => set(k, f[k].includes(v) ? f[k].filter((x) => x !== v) : [...f[k], v]);
 
@@ -40,8 +41,7 @@ export default function Onboarding() {
       if (!f.goals.length) return 'Elige al menos un objetivo.';
       if (f.goals.includes('otros') && !f.other.trim()) return 'Cuéntanos tu otro objetivo.';
     }
-    if (cur === 'ciclo' && f.cycle === null) return 'Dinos si quieres registrar tu ciclo.';
-    if (cur === 'ciclo' && f.cycle && !f.lastPeriod) return 'Indica el primer día de tu última regla.';
+    if (cur === 'ciclo') return cycleFormError(cycle);
     return null;
   }
 
@@ -65,13 +65,10 @@ export default function Onboarding() {
         height_cm: Number(f.height), weight_kg: Number(f.weight.replace(',', '.')), sex: f.sex || null,
         parq, parq_flag: f.parq.includes(true), years_experience: Number(f.years), used_weights: f.weights,
         available_days: f.days, goals: f.goals, goals_other: f.goals.includes('otros') ? f.other.trim() : null,
-        track_cycle: f.sex === 'mujer' && Boolean(f.cycle)
+        track_cycle: f.sex === 'mujer' && Boolean(cycle.status) && cycle.status !== 'no_compartir'
       };
-      if (intake.track_cycle) {
-        const { error } = await supabase.from('cycle_settings').upsert({
-          client_id: profile.id, last_period_start: f.lastPeriod, cycle_length: Number(f.cycleLen) || 28,
-          period_length: Number(f.periodLen) || 5, hormonal_contraception: Boolean(f.contraception)
-        });
+      if (f.sex === 'mujer' && cycle.status) {
+        const { error } = await supabase.from('cycle_settings').upsert({ client_id: profile.id, ...cycleFormToRow(cycle) });
         if (error) throw error;
       }
       await saveIntake(intake, `${intake.first_name} ${intake.last_name}`);
@@ -176,18 +173,8 @@ export default function Onboarding() {
           <section className="card stack">
             <div className="eyebrow">Opcional · Solo lo ve tu entrenador</div>
             <h2 className="h2">Entrena según tu ciclo</h2>
-            <p className="muted" style={{ margin: 0 }}>Si registras tu ciclo menstrual, tu entrenador podrá adaptar cargas y volumen a cada fase.</p>
-            <YesNo v={f.cycle} on={(x) => set('cycle', x)} />
-            {f.cycle && (
-              <>
-                <div className="field"><label>Primer día de tu última regla</label><input type="date" value={f.lastPeriod} onChange={(e) => set('lastPeriod', e.target.value)} /></div>
-                <div className="grid2">
-                  <div className="field"><label>Duración del ciclo (días)</label><input inputMode="numeric" value={f.cycleLen} onChange={(e) => set('cycleLen', e.target.value)} /></div>
-                  <div className="field"><label>Duración de la regla (días)</label><input inputMode="numeric" value={f.periodLen} onChange={(e) => set('periodLen', e.target.value)} /></div>
-                </div>
-                <div className="field"><span className="flabel">¿Usas anticonceptivo hormonal?</span><YesNo v={f.contraception} on={(x) => set('contraception', x)} /></div>
-              </>
-            )}
+            <p className="muted" style={{ margin: 0 }}>Si nos cuentas cómo es tu ciclo, tu entrenador podrá adaptar cargas y volumen a cada fase. Tú decides si compartirlo.</p>
+            <CycleForm value={cycle} onChange={setCycle} />
           </section>
         )}
 

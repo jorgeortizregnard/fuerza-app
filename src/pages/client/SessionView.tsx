@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useClient } from './ClientApp';
+import { phaseTag, useCycle } from '../../lib/cycle';
 import { findSession, listClientSessions, listClientSetLogs, listSetLogs } from '../../lib/api';
 import { enqueue, isOffline, readLocal, writeLocal } from '../../lib/outbox';
 import type { ProgramBlock, ProgramItem, SessionLog, SetLog } from '../../lib/types';
@@ -24,6 +25,7 @@ export default function SessionView() {
   const { data, reload } = useClient();
   const { assignment: a, program: p, exercises, orm } = data;
   const day = p?.days.find((d) => d.id === dayId);
+  const cycle = useCycle(a?.client_id);
   const draftKey = a && day ? `fuerza:draft:${a.id}:${week}:${day.id}` : '';
 
   const [session, setSession] = useState<SessionLog | null>(null);
@@ -345,7 +347,7 @@ export default function SessionView() {
         <FinishSheet session={session} onClose={() => setFinishing(false)} onSave={async (rpe, feeling, fb) => {
           const s = ensureSession();
           const completed_at = s.completed_at ?? new Date().toISOString();
-          enqueue({ kind: 'finish', id: s.id, completed_at, session_rpe: rpe, feeling, feedback: fb || null });
+          enqueue({ kind: 'finish', id: s.id, completed_at, session_rpe: rpe, feeling, feedback: fb || null, cycle_phase: phaseTag(cycle.data?.settings) });
           setSession({ ...s, completed_at, session_rpe: rpe, feeling, feedback: fb || null });
           setFinishing(false);
           setTimer(null);
