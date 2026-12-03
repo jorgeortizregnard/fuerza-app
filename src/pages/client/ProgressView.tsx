@@ -37,7 +37,7 @@ export default function ProgressView() {
       <header className="topbar"><h1>Progreso</h1></header>
       <main>
         <ErrorBox error={hist.error} />
-        <Progress sets={sets} sessions={sessions} program={p} exercises={exercises} />
+        <Progress sets={sets} sessions={sessions} program={p} exercises={exercises} assignmentId={data.assignment?.id} />
       </main>
     </>
   );

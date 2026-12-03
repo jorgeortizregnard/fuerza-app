@@ -424,3 +424,4 @@ a.btn{text-decoration:none}
 .opt-wide .mini{font-weight:400;opacity:.85}
 .sr-date{position:absolute;opacity:0;inset:0;width:100%;cursor:pointer}
 label.btn{position:relative;overflow:hidden}
+.prog-bar{height:12px}

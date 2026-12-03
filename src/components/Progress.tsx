@@ -3,7 +3,7 @@
 // Lo ven el cliente y el entrenador.
 import { useMemo, useState } from 'react';
 import type { Exercise, FullProgram, SessionLog, SetLog } from '../lib/types';
-import { best1RM, fmtKg, KEY_LIFTS, repsOf, streakWeeks, weekKey } from '../lib/util';
+import { best1RM, DAY_LETTERS, fmtKg, KEY_LIFTS, repsOf, streakWeeks, weekKey } from '../lib/util';
 import { BarChart, LineChart, type Point } from './Charts';
 
 type Props = {
@@ -11,6 +11,8 @@ type Props = {
   sessions: SessionLog[];
   program: FullProgram | null;
   exercises: Map<string, Exercise>;
+  /** Asignación actual: su programa marca el avance y el volumen por sesión */
+  assignmentId?: string | null;
   /** Texto en segunda persona (cliente) o tercera (entrenador) */
   you?: boolean;
 };
@@ -24,7 +26,7 @@ function prSeries(pts: Point[]): Point[] {
   return out;
 }
 
-export default function Progress({ sets, sessions, program, exercises, you = true }: Props) {
+export default function Progress({ sets, sessions, program, exercises, assignmentId, you = true }: Props) {
   const done = useMemo(() => sessions.filter((s) => s.completed_at), [sessions]);
   const when = useMemo(() => new Map(sessions.map((s) => [s.id, Date.parse(s.completed_at ?? s.started_at)])), [sessions]);
   const okSets = useMemo(() => sets.filter((s) => s.done !== false && when.has(s.session_log_id)), [sets, when]);
@@ -86,11 +88,48 @@ export default function Progress({ sets, sessions, program, exercises, you = tru
     }
     return out;
   }, [done]);
+  // Avance del programa actual y series hechas en cada sesión
+  const current = useMemo(() => done.filter((s) => assignmentId && s.assignment_id === assignmentId)
+    .sort((a, b) => a.completed_at!.localeCompare(b.completed_at!)), [done, assignmentId]);
+  const totalSessions = program ? program.weeks * program.days.length : 0;
+  const doneSessions = new Set(current.map((s) => `${s.week}|${s.day_id}`)).size;
+  const pct = totalSessions ? Math.min(100, Math.round((doneSessions / totalSessions) * 100)) : 0;
+  const perSession = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const x of okSets) n.set(x.session_log_id, (n.get(x.session_log_id) ?? 0) + 1);
+    return current.slice(-12).map((s, i, arr) => {
+      const d = program?.days.find((x) => x.id === s.day_id);
+      return { key: s.id, label: `${s.week}${d ? DAY_LETTERS[d.position - 1] : ''}`, v: n.get(s.id) ?? 0, current: i === arr.length - 1 };
+    });
+  }, [current, okSets, program]);
+
   const total3m = weeks.reduce((a, w) => a + w.v, 0);
   const streak = streakWeeks(done.map((s) => s.completed_at!), perWeek);
 
   return (
     <div className="stack" style={{ gap: 16 }}>
+      {program && totalSessions > 0 && (
+        <section className="card stack">
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+            <div className="eyebrow">{you ? 'Tu programa' : 'Programa'}</div>
+            <div className="mini muted"><b className="num" style={{ color: 'var(--fg)' }}>{doneSessions}</b> de {totalSessions} sesiones</div>
+          </div>
+          <div style={{ fontWeight: 700 }}>{program.name}</div>
+          <div className="bar prog-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Avance del programa">
+            <i style={{ width: `${pct}%`, background: 'var(--grad)' }} />
+          </div>
+          <div className="muted mini">{pct === 100 ? '¡Programa completado!' : `${pct}% completado · ${program.weeks} semanas de ${program.days.length} sesiones`}</div>
+        </section>
+      )}
+
+      {perSession.length > 0 && (
+        <section className="card stack">
+          <div className="eyebrow">Volumen por sesión · series hechas</div>
+          <BarChart bars={perSession} label="Número de series hechas en cada sesión del programa" />
+          <p className="muted mini" style={{ margin: 0 }}>Últimas {perSession.length} sesiones de este programa (semana y día).</p>
+        </section>
+      )}
+
       <section className="card stack">
         <div className="eyebrow">{you ? 'Tus PR' : 'PR'} · 1RM estimado</div>
         {lifts.length === 0 ? (
