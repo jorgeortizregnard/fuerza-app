@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Exercise, Prescription } from '../lib/types';
-import { plateColor, youtubeId } from '../lib/util';
+import { joinSeries, plateColor, repsLabel, youtubeId } from '../lib/util';
 
 export function Logo({ size = 30 }: { size?: number }) {
   return (
@@ -41,20 +41,24 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | u
   return { data, error, loading, reload: () => setTick((t) => t + 1) };
 }
 
-export function PresChips({ p, kgTarget }: { p?: Prescription; kgTarget?: number | null }) {
+/** Resumen de un ejercicio: "10 · 8 · 6", "RPE 7-8-9", "70-75-80% 1RM", "≈ 50–60 kg" */
+export function PresChips({ p, kgTarget }: { p?: Prescription; kgTarget?: (number | null)[] }) {
   if (!p) return null;
   const color = plateColor(p);
-  const main = p.sets ? `${p.sets} × ${p.reps}` : p.reps || p.text;
+  const rpe = joinSeries(p.series, 'rpe');
+  const pct = joinSeries(p.series, 'pct1rm');
+  const kgs = (kgTarget ?? []).filter((x): x is number => x != null);
+  const kgMin = Math.min(...kgs), kgMax = Math.max(...kgs);
   return (
     <div className="ex-pres">
-      <span className="chip num">{main}</span>
-      {p.rpe != null && (
+      <span className="chip num">{repsLabel(p.series) || p.text}</span>
+      {rpe && (
         <span className="chip num">
-          {color && <i className="plate" style={{ background: color }} />}RPE {p.rpe}
+          {color && <i className="plate" style={{ background: color }} />}RPE {rpe}
         </span>
       )}
-      {p.pct1rm != null && <span className="chip num">{p.pct1rm}% 1RM</span>}
-      {kgTarget != null && <span className="chip num" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>≈ {kgTarget} kg</span>}
+      {pct && <span className="chip num">{pct}% 1RM</span>}
+      {kgs.length > 0 && <span className="chip num" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>≈ {kgMin === kgMax ? kgMin : `${kgMin}–${kgMax}`} kg</span>}
     </div>
   );
 }

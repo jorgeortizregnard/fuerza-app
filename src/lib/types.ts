@@ -51,12 +51,17 @@ export interface Exercise {
   archived?: boolean;
 }
 
-export interface Prescription {
-  week: number;
-  sets: number | null;
+/** Lo que toca en una serie: repeticiones e intensidad (RPE y/o %1RM) */
+export interface SetPlan {
   reps: string | null;
   rpe: number | null;
   pct1rm: number | null;
+}
+
+/** Prescripción de una semana: una entrada por serie */
+export interface Prescription {
+  week: number;
+  series: SetPlan[];
   text: string;
 }
 
@@ -78,7 +83,6 @@ export interface ProgramBlock {
   name: string;
   kind: 'movilidad' | 'calentamiento' | 'fuerza' | 'accesorios' | string;
   rest: string | null;
-  rounds: number | null;
   items: ProgramItem[];
 }
 

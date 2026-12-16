@@ -6,7 +6,7 @@ import { findSession, listClientSessions, listClientSetLogs, listSetLogs } from 
 import { enqueue, isOffline, readLocal, writeLocal } from '../../lib/outbox';
 import type { ProgramBlock, ProgramItem, SessionLog, SetLog } from '../../lib/types';
 import {
-  best1RM, DAY_LETTERS, dayTitle, FEELINGS, fmtKg, fmtRest, isLoggable, parseRest, presFor, recordFor, repsOf, round25, setCount, tonnage,
+  best1RM, DAY_LETTERS, dayTitle, FEELINGS, fmtKg, fmtRest, isLoggable, parseRest, planFor, presFor, recordFor, repsOf, round25, setCount, tonnage,
   type PersonalRecord
 } from '../../lib/util';
 import { ErrorBox, Icon, Loading, PresChips, Sheet, Video, useLoad } from '../../components/ui';
@@ -132,19 +132,21 @@ export default function SessionView() {
     });
   const exName = (id: string) => exercises.get(id)?.name ?? id;
 
-  const kgTargetOf = (it: ProgramItem) => {
-    const pres = presFor(it, week);
+  /** Kg objetivo de la serie n según el %1RM y el 1RM del cliente */
+  const kgTargetOf = (it: ProgramItem, n: number) => {
+    const plan = planFor(presFor(it, week), n);
     const one = a.intensity_mode === 'pct1rm' ? orm.get(exId(it)) : undefined;
-    return one && pres?.pct1rm ? round25((one.kg * pres.pct1rm) / 100) : null;
+    return one && plan?.pct1rm ? round25((one.kg * plan.pct1rm) / 100) : null;
   };
+  const kgTargetsOf = (it: ProgramItem) => Array.from({ length: setCount(presFor(it, week)) }, (_, i) => kgTargetOf(it, i + 1));
 
   /** Fila sugerida: el objetivo de kg del programa o lo que hizo la última vez */
   function suggested(it: ProgramItem, n: number): Row {
     const pres = presFor(it, week);
     const prev = lastSets.get(exId(it));
     const ps = prev?.find((s) => s.set_number === n) ?? prev?.[prev.length - 1];
-    const target = kgTargetOf(it);
-    const presReps = pres?.reps?.trim() ?? '';
+    const target = kgTargetOf(it, n);
+    const presReps = planFor(pres, n)?.reps?.trim() ?? '';
     return {
       kg: target != null ? String(target) : ps?.kg != null ? String(ps.kg) : '',
       reps: /^\d+$/.test(presReps) ? presReps : ps?.reps ?? presReps,
@@ -244,7 +246,7 @@ export default function SessionView() {
   };
 
   // Progreso
-  const allSets = day.blocks.flatMap((b) => b.items.map((it) => (isLoggable(b) ? setCount(b, presFor(it, week)) : 1))).reduce((x, y) => x + y, 0);
+  const allSets = day.blocks.flatMap((b) => b.items.map((it) => (isLoggable(b) ? setCount(presFor(it, week)) : 1))).reduce((x, y) => x + y, 0);
   const doneSets = Object.entries(rows).filter(([k, r]) => r.done && day.blocks.some((b) => b.items.some((i) => k.startsWith(i.id + ':')))).length;
 
   return (
@@ -273,8 +275,8 @@ export default function SessionView() {
             renderItem={(it) => {
               const ex = exercises.get(exId(it));
               const pres = presFor(it, week);
-              const kgTarget = kgTargetOf(it);
-              const n = isLoggable(b) ? setCount(b, pres) : 0;
+              const kgTargets = kgTargetsOf(it);
+              const n = isLoggable(b) ? setCount(pres) : 0;
               const altEx = it.alternative_id ? exercises.get(it.alternative_id) : undefined;
               const prev = lastSets.get(exId(it));
               const anyAuto = Array.from({ length: n }, (_, i) => rowOf(it, i + 1)).some((r) => r.auto && (r.kg || r.reps));
@@ -296,12 +298,15 @@ export default function SessionView() {
                         {Array.from({ length: n }, (_, i) => i + 1).map((sn) => {
                           const r = rowOf(it, sn);
                           const cls = r.auto ? 'auto' : undefined;
+                          const plan = planFor(pres, sn);
+                          const kgTarget = kgTargets[sn - 1];
+                          const goal = [plan?.reps, plan?.rpe != null ? `@${plan.rpe}` : null, plan?.pct1rm != null ? `${plan.pct1rm}%` : null].filter(Boolean).join(' ');
                           return (
                             <tr key={sn}>
-                              <td className="num" style={{ fontWeight: 700 }}>{sn}</td>
+                              <td className="num set-n"><b>{sn}</b>{goal && <small>{goal}</small>}</td>
                               <td><input className={cls} inputMode="decimal" placeholder={kgTarget ? String(kgTarget) : '–'} value={r.kg} onChange={(e) => edit(it, sn, 'kg', e.target.value)} aria-label={`Kg serie ${sn}`} /></td>
                               <td><input className={cls} value={r.reps} onChange={(e) => edit(it, sn, 'reps', e.target.value)} aria-label={`Repeticiones serie ${sn}`} /></td>
-                              <td><input inputMode="decimal" placeholder={pres?.rpe ? String(pres.rpe) : '–'} value={r.rpe} onChange={(e) => edit(it, sn, 'rpe', e.target.value)} aria-label={`RPE serie ${sn}`} /></td>
+                              <td><input inputMode="decimal" placeholder={plan?.rpe != null ? String(plan.rpe) : '–'} value={r.rpe} onChange={(e) => edit(it, sn, 'rpe', e.target.value)} aria-label={`RPE serie ${sn}`} /></td>
                               <td><button className="tick" aria-pressed={r.done} aria-label={`Marcar serie ${sn}`} onClick={() => toggleSet(b, it, sn)}>{r.done && Icon.check}</button></td>
                             </tr>
                           );
@@ -311,7 +316,7 @@ export default function SessionView() {
                   )}
                   {anyAuto && (
                     <div className="muted mini">
-                      {kgTarget != null ? 'Kg calculados con tu 1RM.' : 'Rellenado con lo de la última vez.'} Cámbialo si hoy haces otra cosa y marca ✓.
+                      {kgTargets.some((k) => k != null) ? 'Kg calculados con tu 1RM.' : 'Rellenado con lo de la última vez.'} Cámbialo si hoy haces otra cosa y marca ✓.
                     </div>
                   )}
                   {n === 0 && (
@@ -329,7 +334,7 @@ export default function SessionView() {
                 </div>
               );
             }}
-            presOf={(it) => ({ pres: presFor(it, week), kg: kgTargetOf(it) })}
+            presOf={(it) => ({ pres: presFor(it, week), kg: kgTargetsOf(it) })}
           />
         ))}
       </main>
@@ -531,7 +536,7 @@ function RestTimer({ timer, audio, onChange }: { timer: Timer; audio: AudioConte
 function BlockView({ b, rows, open, setOpen, onRest, exName, renderItem, presOf }: {
   b: ProgramBlock; rows: Record<string, Row>; open: string | null; setOpen: (id: string | null) => void; onRest: () => void;
   exName: (it: ProgramItem) => string; renderItem: (it: ProgramItem) => JSX.Element;
-  presOf: (it: ProgramItem) => { pres: ReturnType<typeof presFor>; kg: number | null };
+  presOf: (it: ProgramItem) => { pres: ReturnType<typeof presFor>; kg: (number | null)[] };
 }) {
   return (
     <section className="block">
@@ -546,7 +551,7 @@ function BlockView({ b, rows, open, setOpen, onRest, exName, renderItem, presOf 
       </div>
       {b.items.map((it) => {
         const { pres, kg } = presOf(it);
-        const n = isLoggable(b) ? setCount(b, pres) : 1;
+        const n = isLoggable(b) ? setCount(pres) : 1;
         const doneN = Array.from({ length: n }, (_, i) => rows[key(it.id, i + 1)]?.done).filter(Boolean).length;
         const isOpen = open === it.id;
         return (
