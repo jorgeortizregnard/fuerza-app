@@ -180,7 +180,7 @@ function OrmCard({ clientId, program, orm, exercises, onDone }: {
   // Ejercicios del programa que se prescriben con %1RM
   const ids = useMemo(() => {
     const s = new Set<string>();
-    for (const d of program.days) for (const b of d.blocks) for (const it of b.items) if (it.prescription.some((p) => p.pct1rm)) s.add(it.exercise_id);
+    for (const d of program.days) for (const b of d.blocks) for (const it of b.items) if (it.prescription.some((p) => p.series.some((x) => x.pct1rm))) s.add(it.exercise_id);
     return [...s];
   }, [program]);
   const [vals, setVals] = useState<Record<string, string>>({});

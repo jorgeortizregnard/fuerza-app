@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { getExercises, getProfile, getProgram, saveProgram } from '../../lib/api';
-import type { Exercise, FullProgram, Prescription, ProgramBlock, ProgramDay, ProgramItem } from '../../lib/types';
+import type { Exercise, FullProgram, Prescription, ProgramBlock, ProgramDay, ProgramItem, SetPlan } from '../../lib/types';
 import { DAY_LETTERS, fitWeeks, presText } from '../../lib/util';
 import { ErrorBox, Icon, Loading, useLoad } from '../../components/ui';
 import { ExercisePicker } from './ExerciseForm';
@@ -12,11 +12,11 @@ const KINDS = [
 ];
 const uid = () => crypto.randomUUID();
 const blankPres = (weeks: number): Prescription[] =>
-  fitWeeks([{ week: 1, sets: 3, reps: '10', rpe: 7, pct1rm: null, text: '' }], weeks);
+  fitWeeks([{ week: 1, series: Array.from({ length: 3 }, () => ({ reps: '10', rpe: 7, pct1rm: null })), text: '' }], weeks);
 const newItem = (weeks: number, label: string): ProgramItem => ({
   id: uid(), block_id: '', position: 0, order_label: label, exercise_id: '', alternative_id: null, notes: null, prescription: blankPres(weeks)
 });
-const newBlock = (n: number): ProgramBlock => ({ id: uid(), day_id: '', position: n, name: `BLOQUE ${n}`, kind: 'fuerza', rest: "2'", rounds: null, items: [] });
+const newBlock = (n: number): ProgramBlock => ({ id: uid(), day_id: '', position: n, name: `BLOQUE ${n}`, kind: 'fuerza', rest: "2'", items: [] });
 const newDay = (n: number): ProgramDay => ({
   id: uid(), program_id: '', position: n, name: `DÍA ${DAY_LETTERS[n - 1] ?? n} — FULL BODY`, focus: null,
   blocks: [{ ...newBlock(1), name: 'MOVILIDAD', kind: 'movilidad', rest: null }, { ...newBlock(2), name: 'BLOQUE 1', kind: 'fuerza' }]
@@ -87,13 +87,17 @@ export default function ProgramEditor() {
     } catch (e) { setErr(e); } finally { setBusy(false); }
   };
 
-  const setPres = (b: number, i: number, k: keyof Prescription, v: string) => update((d) => {
+  /** Cambia la prescripción de un ejercicio en la semana que se está viendo */
+  const editSeries = (b: number, i: number, fn: (series: SetPlan[]) => void) => update((d) => {
     const it = d.days[di].blocks[b].items[i];
     it.prescription = fitWeeks(it.prescription, d.weeks);
     const pr = it.prescription[week - 1];
-    if (k === 'reps') pr.reps = v || null;
-    else (pr as unknown as Record<string, number | null>)[k] = v === '' ? null : Number(v.replace(',', '.'));
-    pr.text = presText(pr);
+    fn(pr.series);
+    pr.text = presText(pr.series);
+  });
+  const setField = (b: number, i: number, s: number, k: keyof SetPlan, v: string) => editSeries(b, i, (series) => {
+    if (k === 'reps') series[s].reps = v.trim() || null;
+    else series[s][k] = v.trim() === '' ? null : Number(v.replace(',', '.'));
   });
 
   return (
@@ -177,7 +181,7 @@ export default function ProgramEditor() {
               for (const b of d.days[di].blocks) for (const it of b.items) {
                 it.prescription = fitWeeks(it.prescription, d.weeks);
                 const src = it.prescription[week - 1];
-                for (let w = week; w < d.weeks; w++) it.prescription[w] = { ...src, week: w + 1 };
+                for (let w = week; w < d.weeks; w++) it.prescription[w] = { ...src, week: w + 1, series: src.series.map((x) => ({ ...x })) };
               }
             })}>Copiar semana {week} a las siguientes</button>
           )}
@@ -190,37 +194,44 @@ export default function ProgramEditor() {
               <select className="ed-in" value={b.kind} aria-label="Tipo de bloque" onChange={(e) => update((d) => { d.days[di].blocks[bi].kind = e.target.value; })}>
                 {KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
               </select>
-              <input className="ed-in w-s" value={b.rest ?? ''} placeholder="Descanso" aria-label="Descanso" onChange={(e) => update((d) => { d.days[di].blocks[bi].rest = e.target.value || null; })} />
-              <input className="ed-in w-s" type="number" min={1} value={b.rounds ?? ''} placeholder="Vueltas" aria-label="Vueltas" onChange={(e) => update((d) => { d.days[di].blocks[bi].rounds = e.target.value ? Number(e.target.value) : null; })} />
+              <label className="ed-rest">Descanso
+                <input className="ed-in w-s" value={b.rest ?? ''} placeholder="2'" aria-label="Descanso" onChange={(e) => update((d) => { d.days[di].blocks[bi].rest = e.target.value || null; })} />
+              </label>
               <span className="ed-tools">
                 <button className="icon-btn" aria-label="Subir bloque" disabled={bi === 0} onClick={() => update((d) => { d.days[di].blocks = move(d.days[di].blocks, bi, -1); })}>↑</button>
                 <button className="icon-btn" aria-label="Bajar bloque" disabled={bi === day.blocks.length - 1} onClick={() => update((d) => { d.days[di].blocks = move(d.days[di].blocks, bi, 1); })}>↓</button>
                 <button className="icon-btn danger" aria-label="Quitar bloque" onClick={() => { if (confirmDelete(`¿Quitar «${b.name}»?`)) update((d) => { d.days[di].blocks.splice(bi, 1); }); }}>✕</button>
               </span>
             </div>
-            {b.items.length > 0 && (
-              <div className="ed-item ed-item-head muted mini">
-                <span>Orden</span><span>Ejercicio</span><span>Series</span><span>Reps</span><span>RPE</span><span>%1RM</span><span />
-              </div>
-            )}
             {b.items.map((it, ii) => {
               const pr = it.prescription.find((x) => x.week === week) ?? it.prescription[it.prescription.length - 1];
+              const series = pr?.series ?? [];
               return (
                 <div key={it.id} className="ed-item-wrap">
                   <div className="ed-item">
-                    <input className="ed-in" value={it.order_label ?? ''} aria-label="Orden" onChange={(e) => update((d) => { d.days[di].blocks[bi].items[ii].order_label = e.target.value; })} />
+                    <input className="ed-in ed-order" value={it.order_label ?? ''} aria-label="Orden" onChange={(e) => update((d) => { d.days[di].blocks[bi].items[ii].order_label = e.target.value; })} />
                     <button className={`ed-ex${it.exercise_id ? '' : ' empty'}`} onClick={() => setPicker({ b: bi, i: ii })}>
                       {it.exercise_id ? exName.get(it.exercise_id)?.name ?? it.exercise_id : 'Elegir ejercicio…'}
                     </button>
-                    <input className="ed-in" inputMode="numeric" value={pr?.sets ?? ''} placeholder="Series" aria-label="Series" onChange={(e) => setPres(bi, ii, 'sets', e.target.value)} />
-                    <input className="ed-in" value={pr?.reps ?? ''} aria-label="Repeticiones" placeholder="Reps" onChange={(e) => setPres(bi, ii, 'reps', e.target.value)} />
-                    <input className="ed-in" inputMode="decimal" value={pr?.rpe ?? ''} placeholder="RPE" aria-label="RPE" onChange={(e) => setPres(bi, ii, 'rpe', e.target.value)} />
-                    <input className="ed-in" inputMode="decimal" value={pr?.pct1rm ?? ''} placeholder="%1RM" aria-label="%1RM" onChange={(e) => setPres(bi, ii, 'pct1rm', e.target.value)} />
                     <span className="ed-tools">
                       <button className="icon-btn" aria-label="Subir" disabled={ii === 0} onClick={() => update((d) => { const bl = d.days[di].blocks[bi]; bl.items = move(bl.items, ii, -1); })}>↑</button>
                       <button className="icon-btn" aria-label="Bajar" disabled={ii === b.items.length - 1} onClick={() => update((d) => { const bl = d.days[di].blocks[bi]; bl.items = move(bl.items, ii, 1); })}>↓</button>
                       <button className="icon-btn danger" aria-label="Quitar ejercicio" onClick={() => update((d) => { d.days[di].blocks[bi].items.splice(ii, 1); })}>✕</button>
                     </span>
+                  </div>
+                  <div className="ed-sets">
+                    <div className="ed-set ed-set-head muted mini"><span>Serie</span><span>Reps</span><span>RPE</span><span>%1RM</span><span /></div>
+                    {series.map((st, si) => (
+                      <div key={si} className="ed-set">
+                        <span className="ed-set-n">{si + 1}</span>
+                        <input className="ed-in" value={st.reps ?? ''} placeholder="10" aria-label={`Repeticiones serie ${si + 1}`} onChange={(e) => setField(bi, ii, si, 'reps', e.target.value)} />
+                        <input className="ed-in" inputMode="decimal" value={st.rpe ?? ''} placeholder="–" aria-label={`RPE serie ${si + 1}`} onChange={(e) => setField(bi, ii, si, 'rpe', e.target.value)} />
+                        <input className="ed-in" inputMode="decimal" value={st.pct1rm ?? ''} placeholder="–" aria-label={`%1RM serie ${si + 1}`} onChange={(e) => setField(bi, ii, si, 'pct1rm', e.target.value)} />
+                        <button className="icon-btn danger" aria-label={`Quitar serie ${si + 1}`} disabled={series.length === 1} onClick={() => editSeries(bi, ii, (ss) => { ss.splice(si, 1); })}>✕</button>
+                      </div>
+                    ))}
+                    <button className="linkish" style={{ alignSelf: 'flex-start' }} disabled={series.length >= 20}
+                      onClick={() => editSeries(bi, ii, (ss) => { ss.push({ ...(ss[ss.length - 1] ?? { reps: '10', rpe: null, pct1rm: null }) }); })}>+ Serie</button>
                   </div>
                   <div className="ed-sub">
                     <button className="linkish" onClick={() => setPicker({ b: bi, i: ii, alt: true })}>

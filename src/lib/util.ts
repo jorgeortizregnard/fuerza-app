@@ -1,4 +1,4 @@
-import type { Assignment, Prescription, ProgramItem, ProgramBlock, SessionLog, FullProgram } from './types';
+import type { Assignment, Prescription, ProgramItem, ProgramBlock, SessionLog, FullProgram, SetPlan } from './types';
 
 export const DAY_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 export const WEEKDAYS = [
@@ -55,11 +55,14 @@ export function presFor(item: ProgramItem, week: number): Prescription | undefin
   return item.prescription.find((p) => p.week === week) ?? item.prescription[item.prescription.length - 1];
 }
 
-/** Número de filas de registro para un ejercicio */
-export function setCount(block: ProgramBlock, p?: Prescription): number {
-  if (p?.sets) return p.sets;
-  if (block.rounds) return block.rounds;
-  return 1;
+/** Número de series de un ejercicio */
+export function setCount(p?: Prescription): number {
+  return Math.max(1, p?.series.length ?? 1);
+}
+
+/** Lo que toca en la serie n (1, 2, 3…); si faltan, repite la última */
+export function planFor(p: Prescription | undefined, n: number): SetPlan | undefined {
+  return p?.series[n - 1] ?? p?.series[p.series.length - 1];
 }
 
 export function isLoggable(block: ProgramBlock): boolean {
@@ -72,9 +75,10 @@ export function round25(kg: number): number {
 
 /** Color de "disco" según la intensidad (RPE o %1RM) */
 export function plateColor(p?: Prescription): string | null {
-  if (!p) return null;
-  const r = p.rpe ?? (p.pct1rm ? (p.pct1rm >= 85 ? 9 : p.pct1rm >= 78 ? 8 : p.pct1rm >= 70 ? 7 : 6) : null);
-  if (r == null) return null;
+  const levels = (p?.series ?? []).map((s) => s.rpe ?? (s.pct1rm ? (s.pct1rm >= 85 ? 9 : s.pct1rm >= 78 ? 8 : s.pct1rm >= 70 ? 7 : 6) : null))
+    .filter((x): x is number => x != null);
+  if (!levels.length) return null;
+  const r = Math.max(...levels);
   if (r >= 9) return 'var(--plate-red)';
   if (r >= 8) return 'var(--plate-blue)';
   if (r >= 7) return 'var(--plate-yellow)';
@@ -131,20 +135,49 @@ export function adherence(a: Assignment, program: { days_per_week: number; weeks
   return Math.min(100, Math.round((completed / due) * 100));
 }
 
-/** Texto corto de una prescripción: "4x6 @7 · 75%" o "10+10" */
-export function presText(p: Pick<Prescription, 'sets' | 'reps' | 'rpe' | 'pct1rm'>): string {
-  const base = p.sets ? `${p.sets}x${p.reps ?? ''}` : p.reps ?? '';
-  return base + (p.rpe != null ? ` @${p.rpe}` : '') + (p.pct1rm != null ? ` · ${p.pct1rm}%` : '');
+/** Un valor por serie: "7" si todas iguales, "7-8-9" si cambian, null si ninguna lo tiene */
+export function joinSeries(series: SetPlan[], k: keyof SetPlan): string | null {
+  const vals = series.map((s) => s[k]);
+  if (vals.every((v) => v == null || v === '')) return null;
+  const txt = vals.map((v) => (v == null || v === '' ? '–' : String(v)));
+  return txt.every((v) => v === txt[0]) ? txt[0] : txt.join('-');
+}
+
+/** Repeticiones para mostrar: "4 × 10", "10 · 8 · 6" o "10+10" (una sola serie) */
+export function repsLabel(series: SetPlan[]): string {
+  if (series.length <= 1) return series[0]?.reps ?? '';
+  return series.every((s) => s.reps === series[0].reps)
+    ? `${series.length} × ${series[0].reps ?? ''}`
+    : series.map((s) => s.reps ?? '–').join(' · ');
+}
+
+/** Texto corto de una prescripción: "4x6 @7 · 75%", "10·8·6 @7-8-9" o "10+10" */
+export function presText(series: SetPlan[]): string {
+  const rpe = joinSeries(series, 'rpe');
+  const pct = joinSeries(series, 'pct1rm');
+  return repsLabel(series).replace(' × ', 'x').replace(/ · /g, '·') + (rpe ? ` @${rpe}` : '') + (pct ? ` · ${pct}%` : '');
 }
 
 /** Ajusta las prescripciones a N semanas (repite la última si faltan) y recalcula el texto */
 export function fitWeeks(pres: Prescription[], weeks: number): Prescription[] {
-  const last = pres[pres.length - 1] ?? { week: 1, sets: 3, reps: '10', rpe: null, pct1rm: null, text: '' };
+  const last = pres[pres.length - 1] ?? { week: 1, series: [{ reps: '10', rpe: null, pct1rm: null }], text: '' };
   return Array.from({ length: weeks }, (_, i) => {
     const p = pres.find((x) => x.week === i + 1) ?? pres[i] ?? last;
-    const out = { ...p, week: i + 1 };
-    return { ...out, text: presText(out) };
+    const series = p.series.map((s) => ({ ...s }));
+    return { week: i + 1, series, text: presText(series) };
   });
+}
+
+/**
+ * Transición: pasa una prescripción del formato antiguo ({sets, reps, rpe, pct1rm} + vueltas del bloque)
+ * al de una fila por serie. Solo hace falta hasta ejecutar la migración 20261216000001; luego se puede borrar.
+ */
+export function normalizePres(raw: unknown, rounds?: number | null): Prescription {
+  const r = raw as Partial<Prescription> & { sets?: number | null; reps?: string | null; rpe?: number | null; pct1rm?: number | null };
+  if (Array.isArray(r.series)) return { week: Number(r.week) || 1, series: r.series, text: presText(r.series) };
+  const n = Math.min(Math.max(r.sets ?? rounds ?? 1, 1), 20);
+  const series = Array.from({ length: n }, () => ({ reps: r.reps ?? null, rpe: r.rpe ?? null, pct1rm: r.pct1rm ?? null }));
+  return { week: Number(r.week) || 1, series, text: presText(series) };
 }
 
 /** Descanso del programa en segundos: 2' → 120, 1'30" → 90, 90" → 90, 90s → 90 */

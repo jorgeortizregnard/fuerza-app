@@ -15,6 +15,21 @@ const uid = (...parts) => {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
 
+// Una semana de la base de datos → una entrada por serie (n = series, o vueltas del bloque, o 1)
+const seriesOf = (r, vueltas) => Array.from({ length: Math.min(Math.max(r.series ?? vueltas ?? 1, 1), 20) }, () => ({ reps: r.reps ?? null, rpe: r.rpe ?? null, pct1rm: r.pct1rm ?? null }));
+// Mismo texto corto que la app y que fuerza_pres_text: "4x6 @7 · 75%", "10·8·6 @7-8-9" o "10+10"
+const join = (ser, k, sep) => {
+  const v = ser.map((x) => x[k]);
+  if (v.every((x) => x == null)) return null;
+  const t = v.map((x) => (x == null ? '–' : String(x)));
+  return t.every((x) => x === t[0]) ? t[0] : t.join(sep);
+};
+const presText = (ser) => {
+  const reps = ser.length <= 1 ? ser[0]?.reps ?? '' : ser.every((x) => x.reps === ser[0].reps) ? `${ser.length}x${ser[0].reps ?? ''}` : ser.map((x) => x.reps ?? '–').join('·');
+  const rpe = join(ser, 'rpe', '-'), pct = join(ser, 'pct1rm', '-');
+  return reps + (rpe ? ` @${rpe}` : '') + (pct ? ` · ${pct}%` : '');
+};
+
 const out = ['-- Generado por scripts/generar-seed.mjs. No editar a mano.', 'begin;', 'set constraints all deferred;'];
 
 // Ejercicios (no se pisa el video_url si ya se ha rellenado desde la app)
@@ -42,12 +57,12 @@ on conflict (id) do update set position=excluded.position,name=excluded.name,foc
     d.bloques.forEach((b, bi) => {
       const blockId = uid(p.id, 'dia', di + 1, 'bloque', bi + 1);
       blockIds.push(blockId);
-      out.push(`insert into public.program_blocks (id,day_id,position,name,kind,rest,rounds) values ('${blockId}','${dayId}',${bi + 1},${q(b.nombre)},${q(b.tipo)},${q(b.descanso)},${n(b.vueltas)})
-on conflict (id) do update set position=excluded.position,name=excluded.name,kind=excluded.kind,rest=excluded.rest,rounds=excluded.rounds;`);
+      out.push(`insert into public.program_blocks (id,day_id,position,name,kind,rest) values ('${blockId}','${dayId}',${bi + 1},${q(b.nombre)},${q(b.tipo)},${q(b.descanso)})
+on conflict (id) do update set position=excluded.position,name=excluded.name,kind=excluded.kind,rest=excluded.rest;`);
       b.items.forEach((it, ii) => {
         const itemId = uid(p.id, 'dia', di + 1, 'bloque', bi + 1, 'item', ii + 1);
         itemIds.push(itemId);
-        const presc = it.prescripcion.map((r) => ({ week: r.semana, sets: r.series, reps: r.reps, rpe: r.rpe, pct1rm: r.pct1rm, text: r.texto }));
+        const presc = it.prescripcion.map((r) => { const series = seriesOf(r, b.vueltas); return { week: r.semana, series, text: presText(series) }; });
         out.push(`insert into public.program_items (id,block_id,position,order_label,exercise_id,alternative_id,notes,prescription) values ('${itemId}','${blockId}',${ii + 1},${q(it.orden)},${q(it.ejercicio_id)},${q(it.alternativa)},${q(it.notas)},${q(JSON.stringify(presc))}::jsonb)
 on conflict (id) do update set position=excluded.position,order_label=excluded.order_label,exercise_id=excluded.exercise_id,alternative_id=excluded.alternative_id,notes=excluded.notes,prescription=excluded.prescription;`);
       });
@@ -58,15 +73,15 @@ on conflict (id) do update set position=excluded.position,order_label=excluded.o
 out.push('commit;');
 writeFileSync(new URL('../supabase/seed.sql', import.meta.url), out.join('\n') + '\n');
 // Versión compacta para cargar con: select public.load_fuerza_seed('<json>'::jsonb);
-const pres = (it) => {
-  const ps = it.prescripcion.map((r) => [r.series, r.reps, r.rpe, r.pct1rm]);
+const pres = (it, vueltas) => {
+  const ps = it.prescripcion.map((r) => seriesOf(r, vueltas).map((x) => [x.reps, x.rpe, x.pct1rm]));
   return ps.every((x) => JSON.stringify(x) === JSON.stringify(ps[0])) ? [ps[0]] : ps;
 };
 const compact = {
   e: data.ejercicios.map((e) => [e.id, e.nombre, e.patron, e.categoria, e.lateralidad, e.material, e.nivel, e.cadena, e.paso, e.intensidad, e.core, e.notas, e.origen, e.regresion, e.progresion]),
   c: data.cadenas.map((c) => [c.nombre, c.criterio, c.pasos]),
   p: data.programas.map((p) => [p.id, p.programa, p.nombre, p.sexo, p.nivel, p.dias_semana, p.semanas, p.descripcion, p.progresion_siguiente, p.reglas,
-    p.dias.map((d) => [d.nombre, d.enfoque, d.bloques.map((b) => [b.nombre, b.tipo, b.descanso, b.vueltas, b.items.map((it) => [it.orden, it.ejercicio_id, it.alternativa, it.notas, pres(it)])])])])
+    p.dias.map((d) => [d.nombre, d.enfoque, d.bloques.map((b) => [b.nombre, b.tipo, b.descanso, b.items.map((it) => [it.orden, it.ejercicio_id, it.alternativa, it.notas, pres(it, b.vueltas)])])])])
 };
 writeFileSync(new URL('../supabase/seed-compacto.json', import.meta.url), JSON.stringify(compact));
 console.log(`seed.sql: ${data.ejercicios.length} ejercicios, ${data.cadenas.length} cadenas, ${data.programas.length} programas`);
