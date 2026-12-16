@@ -29,7 +29,12 @@ export default function Login({ mode }: { mode: 'login' | 'signup' }) {
         if (!data.session) setInfo('Te hemos enviado un correo para confirmar tu cuenta. Ábrelo y vuelve a entrar.');
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Correo o contraseña incorrectos.' : error.message);
+        if (error) {
+          if (error.message === 'Invalid login credentials') throw new Error('Correo o contraseña incorrectos.');
+          if (error.status === 0 || (error.status ?? 0) >= 500 || /fetch|network/i.test(error.message))
+            throw new Error('El servidor de FUERZA no responde ahora mismo. Tus datos están bien: inténtalo de nuevo en unos minutos.');
+          throw new Error(error.message);
+        }
       }
     } catch (err) {
       setError(err);

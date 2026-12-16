@@ -37,11 +37,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    supabase.auth.getSession().then(async ({ data }) => {
-      setSession(data.session);
-      if (data.session) await refresh();
-      setLoading(false);
-    });
+    // Si el servidor no responde, no dejamos la app en blanco: a los 8 s seguimos
+    // con lo que haya guardado en el móvil (o la pantalla de entrada).
+    let done = false;
+    const giveUp = setTimeout(() => {
+      if (!done) setLoading(false);
+    }, 8000);
+    supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        setSession(data.session);
+        if (data.session) await refresh();
+      })
+      .catch(() => setSession(null))
+      .finally(() => {
+        done = true;
+        clearTimeout(giveUp);
+        setLoading(false);
+      });
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
       setSession(s);
       if (s) refresh();
