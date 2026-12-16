@@ -2,7 +2,6 @@ import { supabase, url as SB_URL, key as SB_KEY } from './supabase';
 import type {
   Assignment, Exercise, FullProgram, Intake, Message, OneRepMax, Profile, Program, ProgramBlock, ProgramDay, ProgramItem, SessionLog, SetLog
 } from './types';
-import { normalizePres } from './util';
 
 function check<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -107,11 +106,7 @@ export async function getProgram(id: string): Promise<FullProgram> {
     ...p,
     days: days.map((d) => ({
       ...d,
-      blocks: blocks.filter((b) => b.day_id === d.id).map(({ rounds, ...b }: ProgramBlock & { rounds?: number | null }) => ({
-        ...b,
-        // Transición: formato antiguo → una fila por serie (se puede quitar tras la migración 20261216000001)
-        items: items.filter((i) => i.block_id === b.id).map((i) => ({ ...i, prescription: i.prescription.map((x) => normalizePres(x, rounds)) }))
-      }))
+      blocks: blocks.filter((b) => b.day_id === d.id).map((b) => ({ ...b, items: items.filter((i) => i.block_id === b.id) }))
     }))
   };
   progCache.set(id, full);
