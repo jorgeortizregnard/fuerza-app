@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
+import PushCard from '../../components/PushCard';
 import { coachOverview, listPrograms } from '../../lib/api';
 import { adherence, currentWeek, fmtDate } from '../../lib/util';
 import { ErrorBox, Loading, useLoad } from '../../components/ui';
@@ -44,6 +45,7 @@ export default function Clients() {
 
   return (
     <div className="stack" style={{ gap: 16 }}>
+      <div style={{ maxWidth: 560 }}><PushCard userId={profile!.id} coach compact /></div>
       <div className="kpis" style={{ maxWidth: 560 }}>
         <div className="kpi"><b className="num">{d.clients.filter((c) => c.active).length}</b><span>clientes</span></div>
         <div className="kpi"><b className="num">{d.assignments.length}</b><span>con programa</span></div>

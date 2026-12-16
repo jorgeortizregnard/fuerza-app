@@ -7,6 +7,8 @@ import type { Intake } from '../../lib/types';
 import { age, fmtDate, fmtKg, GOALS, WEEKDAYS } from '../../lib/util';
 import { ErrorBox, Toggle, useLoad } from '../../components/ui';
 import { useClient } from './ClientApp';
+import PushCard from '../../components/PushCard';
+import { disablePush } from '../../lib/push';
 import { CycleForm, cycleFormError, cycleFormFrom, cycleFormToRow, type CycleFormValue } from '../../components/Cycle';
 import { useCycle } from '../../lib/cycle';
 
@@ -39,6 +41,7 @@ export default function ProfileView() {
           )}
           {i && editing && <IntakeForm intake={i} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); intake.reload(); }} />}
         </section>
+        {profile && <PushCard userId={profile.id} />}
         <OrmSection />
         {i?.sex === 'mujer' && <CycleSection clientId={profile!.id} />}
         <section className="card stack">
@@ -53,7 +56,7 @@ export default function ProfileView() {
           {msg && <div className="alert info">{msg}</div>}
           <ErrorBox error={err ?? intake.error} />
         </section>
-        <button className="btn btn-danger" onClick={signOut}>Cerrar sesión</button>
+        <button className="btn btn-danger" onClick={async () => { await disablePush().catch(() => {}); signOut(); }}>Cerrar sesión</button>
       </main>
     </>
   );

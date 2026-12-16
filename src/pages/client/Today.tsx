@@ -4,12 +4,14 @@ import { useClient } from './ClientApp';
 import { adherence, currentWeek, DAY_LETTERS, dayTitle, fmtDate, nextSession } from '../../lib/util';
 import { Logo } from '../../components/ui';
 import { CycleCard } from '../../components/Cycle';
+import PushCard from '../../components/PushCard';
 import { useCycle } from '../../lib/cycle';
 import { localISO } from '../../lib/util';
 
 export default function Today() {
   const { profile } = useAuth();
   const cycle = useCycle(profile?.id);
+  const pushCard = profile ? <PushCard userId={profile.id} compact /> : null;
   const cycleCard = (
     <CycleCard settings={cycle.data?.settings ?? null} today={cycle.data?.daily.find((d) => d.day === localISO())}
       onSettings={cycle.saveSettings} onDaily={cycle.saveDaily} />
@@ -36,7 +38,8 @@ export default function Today() {
             <h2>En preparación</h2>
             <p style={{ margin: 0, opacity: 0.92 }}>Tu entrenador está revisando tu registro y te asignará el programa muy pronto. Te aparecerá aquí.</p>
           </section>
-            {cycleCard}
+          {pushCard}
+          {cycleCard}
         </main>
       </>
     );
@@ -81,6 +84,7 @@ export default function Today() {
           </section>
         )}
 
+        {pushCard}
         {cycleCard}
 
         {unread > 0 && (
