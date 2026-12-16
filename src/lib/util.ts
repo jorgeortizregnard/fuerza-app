@@ -168,18 +168,6 @@ export function fitWeeks(pres: Prescription[], weeks: number): Prescription[] {
   });
 }
 
-/**
- * Transición: pasa una prescripción del formato antiguo ({sets, reps, rpe, pct1rm} + vueltas del bloque)
- * al de una fila por serie. Solo hace falta hasta ejecutar la migración 20261216000001; luego se puede borrar.
- */
-export function normalizePres(raw: unknown, rounds?: number | null): Prescription {
-  const r = raw as Partial<Prescription> & { sets?: number | null; reps?: string | null; rpe?: number | null; pct1rm?: number | null };
-  if (Array.isArray(r.series)) return { week: Number(r.week) || 1, series: r.series, text: presText(r.series) };
-  const n = Math.min(Math.max(r.sets ?? rounds ?? 1, 1), 20);
-  const series = Array.from({ length: n }, () => ({ reps: r.reps ?? null, rpe: r.rpe ?? null, pct1rm: r.pct1rm ?? null }));
-  return { week: Number(r.week) || 1, series, text: presText(series) };
-}
-
 /** Descanso del programa en segundos: 2' → 120, 1'30" → 90, 90" → 90, 90s → 90 */
 export function parseRest(rest: string | null | undefined): number {
   const t = (rest ?? '').trim().toLowerCase().replace(/’|´/g, "'").replace(/''|”|″/g, '"');
